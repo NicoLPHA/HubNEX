@@ -12,6 +12,7 @@ import re
 import smtplib
 import ssl
 import time
+from datetime import date, timedelta
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, make_msgid, parseaddr, parsedate_to_datetime
@@ -208,6 +209,45 @@ class MailClient:
         finally:
             conn.logout()
 
+    def unanswered(self, days: int = 7, limit: int = 20) -> list[dict]:
+        """Mail of the last `days` days without the server's "answered" mark, newest first."""
+        since = date.today() - timedelta(days=max(1, min(days, 60)))
+        month = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[since.month - 1]
+        conn = self._imap()
+        try:
+            conn.select("INBOX", readonly=True)
+            typ, data = conn.uid("SEARCH", None, f"UNANSWERED SINCE {since.day:02d}-{month}-{since.year}")
+            uids = (data[0] or b"").split()[-max(1, min(limit, 30)):]
+            return list(reversed(self._fetch_headers(conn, uids)))
+        finally:
+            conn.logout()
+
+    def handled(self, uids: list[int]) -> set[int]:
+        """Which of these need no reminder any more: answered, or gone from the inbox."""
+        conn = self._imap()
+        try:
+            conn.select("INBOX", readonly=True)
+            typ, data = conn.uid("FETCH", ",".join(str(int(u)) for u in uids), "(FLAGS)")
+            if typ != "OK":
+                return set()  # unknown is not handled
+            waiting = set()
+            for item in data or []:
+                line = (item[0] if isinstance(item, tuple) else item) or b""
+                found = re.search(rb"UID (\d+)", line)
+                if found and b"\\answered" not in line.lower():
+                    waiting.add(int(found.group(1)))
+            return {int(u) for u in uids} - waiting
+        finally:
+            conn.logout()
+
+    def mark_answered(self, uid: int) -> None:
+        conn = self._imap()
+        try:
+            conn.select("INBOX")
+            conn.uid("STORE", str(int(uid)), "+FLAGS", "(\\Answered)")
+        finally:
+            conn.logout()
+
     def get_email(self, uid: int) -> dict:
         conn = self._imap()
         try:
@@ -282,6 +322,29 @@ class MailClient:
                 "</body></html>",
                 subtype="html",
             )
+        return msg
+
+    def build_new(self, to: str, subject: str, body: str, box: int = 0) -> EmailMessage:
+        """A new mail (not a reply). `to`: one address or several, separated by commas."""
+        people = [a for a in getaddresses([to.replace(";", ",")]) if a[0] or a[1]]
+        if not people or any(not re.fullmatch(r"[^@\s<>,]+@[^@\s<>,]+\.[^@\s<>,]+", a[1]) for a in people):
+            raise ValueError(tr_sys("Indirizzo email non valido: {to}", to=to))
+        msg = EmailMessage()
+        sender_name = self.cfg.from_name or ""
+        msg["From"] = formataddr((sender_name, self.cfg.user)) if sender_name else self.cfg.user
+        msg["To"] = ", ".join(formataddr(a) for a in people)
+        msg["Subject"] = " ".join(subject.split())
+        msg["Message-ID"] = make_msgid(domain=self.cfg.user.split("@")[-1])
+        msg["Date"] = email.utils.formatdate(localtime=True)
+        sig = self.cfg.signature or ""
+        sig_is_html = bool(HTML_TAG.search(sig))
+        text = body.rstrip()
+        if sig:
+            text += "\n\n" + (html_to_text(sig) if sig_is_html else sig.replace("\\n", "\n"))
+        msg.set_content(text + "\n")
+        if sig_is_html:
+            lines = "<br>\n".join(html.escape(r) for r in body.rstrip().splitlines())
+            msg.add_alternative(f"<html><body><div>{lines}</div><br>{sig}</body></html>", subtype="html")
         return msg
 
     def save_draft(self, msg: EmailMessage) -> str:

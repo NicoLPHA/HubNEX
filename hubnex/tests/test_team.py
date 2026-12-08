@@ -162,10 +162,10 @@ async def test_mail_check_baseline_then_announces_new_mail(make_hq):
     assert post["agent"] == "mail" and "🔴 Cliente — Sopralluogo" in post["text"]
     assert post["buttons"][0][1][1] == "n:100:reply"
     assert await hq.store.get("mail_last_uid") == 100
-    # The classifier got a JSON schema, and Jarvis was told about the new mail.
+    # The classifier got a JSON schema; what the mail says stays out of Jarvis' history.
     assert hq.client.requests[0]["output_config"]["format"]["type"] == "json_schema"
-    history = await hq.store.chat_history("telegram:-100")
-    assert history[0]["text"].startswith("[nota dal gruppo] Jarvis Mail ha segnalato")
+    assert await hq.store.chat_history("telegram:-100") == []
+    assert [w["uid"] for w in desk.waiting.values()] == [100]  # important: remembered until answered
 
 
 async def test_agents_without_a_bot_speak_through_jarvis(make_hq, settings):

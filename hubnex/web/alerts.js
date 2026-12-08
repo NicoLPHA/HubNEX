@@ -13,6 +13,12 @@ const RULES = [
   ["battery", () => t("Batterie scariche"), () => t("Sensori e dispositivi con la batteria sotto la soglia.")],
   ["offline", () => t("Dispositivi non raggiungibili"), () => t("Dispositivi che non rispondono a Home Assistant da un po'.")],
   ["stock", () => t("Scorte da riordinare"), () => t("Pellet e altre scorte sotto la soglia impostata nella loro card.")],
+  ["panels", () => t("Pannelli solari sotto la media"), () => t("Un pannello produce molto meno degli altri dello stesso lato.")],
+  ["surplus", () => t("Energia solare in eccesso"), () => t("Stai immettendo molta energia in rete: al massimo un avviso al giorno.")],
+  ["appliance", () => t("Elettrodomestico finito"), () => t("Lavatrice, asciugatrice o lavastoviglie con un misuratore di potenza.")],
+  ["waste", () => t("Raccolta rifiuti"), () => t("La sera prima della raccolta.")],
+  ["meeting", () => t("Appuntamenti in arrivo"), () => t("Poco prima di un appuntamento delle agende scelte.")],
+  ["mail", () => t("Email in attesa di risposta"), () => t("Nei giorni lavorativi, per le email importanti ancora senza risposta.")],
 ];
 
 export class AlertsView {
@@ -179,6 +185,13 @@ export class AlertsView {
     if (id === "power") params.push(t("Sopra {v} W", { v: num("watts", 100, 100000, 100) }));
     if (id === "night") params.push(t("Dalle {a} alle {b}", { a: `<input type="time" data-al-num="night:at" value="${r.at}">`, b: `<input type="time" data-al-num="night:until" value="${r.until}">` }));
     if (id === "battery") params.push(t("Sotto il {v}%", { v: num("percent", 1, 99) }));
+    const time = (key) => `<input type="time" data-al-num="${id}:${key}" value="${r[key]}">`;
+    if (id === "panels") params.push(t("Sotto il {v}% degli altri", { v: num("percent", 1, 99) }), t("Solo se gli altri fanno almeno {v} W", { v: num("floor", 5, 1000, 5) }));
+    if (id === "surplus") params.push(t("Sopra {v} W", { v: num("watts", 100, 100000, 100) }));
+    if (id === "appliance") params.push(t("Fermo sotto {v} W", { v: num("idle", 1, 100) }));
+    if (id === "waste") params.push(t("Dalle {a} alle {b}", { a: time("at"), b: time("until") }));
+    if (id === "meeting") params.push(t("{v} minuti prima", { v: num("lead", 1, 60) }));
+    if (id === "mail") params.push(t("Senza risposta da {v} ore", { v: num("hours", 1, 168) }), t("Promemoria alle {a} e alle {b}", { a: time("at"), b: time("again") }));
     if ("minutes" in r) params.push(t("Dopo {v} minuti", { v: num("minutes", 0, 1440) }));
     const list = this.openList.has(id)
       ? `<div class="al-ents">${watched.map((w) => `<label class="al-check"><input type="checkbox" data-al-ent="${esc(w.e)}" ${d.cfg.exclude.includes(w.e) ? "" : "checked"}>${esc(w.n)}<small>${esc(w.e)}</small></label>`).join("") || `<span class="al-muted">${t("Nessuna entità adatta in Home Assistant")}</span>`}</div>`
@@ -191,7 +204,7 @@ export class AlertsView {
       <div class="al-body">
         <div class="al-chips">${chip("app", t("App"))}${chip("telegram", "Telegram", !d.telegram)}${chip("ha", t("Home Assistant"))}${chip("speaker", t("Altoparlante"), !d.cfg.speaker.on)}</div>
         ${params.length ? `<div class="al-params">${params.map((x) => `<span>${x}</span>`).join("")}</div>` : ""}
-        <button type="button" class="hc-link" data-al-list="${id}" aria-expanded="${this.openList.has(id)}">${id === "power" && !watched.length ? t("Nessun sensore di potenza: sceglilo in Energia → Configura") : t("Controlla {n} di {tot}", { n: on, tot: watched.length })}</button>
+        ${id === "mail" ? "" : `<button type="button" class="hc-link" data-al-list="${id}" aria-expanded="${this.openList.has(id)}">${id === "power" && !watched.length ? t("Nessun sensore di potenza: sceglilo in Energia → Configura") : t("Controlla {n} di {tot}", { n: on, tot: watched.length })}</button>`}
         ${list}
       </div>
     </div>`;

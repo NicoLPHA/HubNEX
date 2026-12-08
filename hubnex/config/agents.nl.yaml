@@ -15,6 +15,10 @@
 #    ha_scene_save/apply/list/delete                      -> lampenstanden onthouden en terugzetten
 #    ha_shopping_list, ha_shopping_add                    -> boodschappenlijst van Home Assistant
 #    mail_list, mail_search, mail_read, mail_propose_draft -> mailbox (concepten die jij goedkeurt)
+#    mail_compose                                         -> concept voor een nieuwe e-mail
+#    mail_waiting, mail_unanswered, mail_done             -> wat nog op antwoord wacht
+#    followup_add                                         -> later iets nakijken (alleen kijken en melden)
+#    doc_search, doc_read                                 -> handleidingen en bonnen in de map "documenten"
 #    web_search, web_fetch                                -> zoeken op het web
 #    calendar_events                                      -> agenda's van Home Assistant (alleen lezen)
 #    ha_get_history, ha_get_logbook, ha_get_statistics, ha_summarize_history -> het verleden van het huis (alleen lezen)
@@ -45,7 +49,7 @@
 boss:
   name: Jarvis
   effort: medium
-  tools: [ha_list_entities, ha_get_state, ha_call_service, ha_history, ha_scene_save, ha_scene_apply, ha_scene_list, ha_scene_delete, ha_shopping_list, ha_shopping_add, notify_owner, web_search]
+  tools: [ha_list_entities, ha_get_state, ha_call_service, ha_history, ha_scene_save, ha_scene_apply, ha_scene_list, ha_scene_delete, ha_shopping_list, ha_shopping_add, notify_owner, web_search, followup_add, doc_search, doc_read]
   instructions: |
     Je spreekt je gebruiker aan met "meneer" (pas hier aan hoe je genoemd wilt worden en vertel wie je
     bent: je gezin, je gewoontes, hoe je huis in elkaar zit; hoe meer hij weet, hoe nuttiger hij is).
@@ -71,7 +75,7 @@ companies:
         department: automation
         effort: low
         ha_mcp: [read, control, automation]
-        tools: [ha_list_entities, ha_get_state, ha_call_service, notify_owner]
+        tools: [ha_list_entities, ha_get_state, ha_call_service, notify_owner, calendar_events]
         instructions: |
           Je optimaliseert verbruik en comfort. Controleer lampen die zijn blijven branden, het
           klimaat en ongewoon verbruik. Bedien apparaten alleen als de gebruiker erom vraagt;
@@ -79,6 +83,13 @@ companies:
           trace van een automatisering als die zijn werk niet deed.
           Zet nooit kritieke apparaten uit (koelkast, server, router).
         routines:
+          - at: "07:30"
+            days: [mon, tue, wed, thu, fri]
+            enabled: false
+            task: >
+              Ochtendbriefing, alleen kijken. Verzamel: het weer van vandaag, de afspraken van vandaag
+              (calendar_events), welk afval vandaag of morgen wordt opgehaald en wat de zonnepanelen gisteren
+              opbrachten. Stuur het met notify_owner in maximaal zes korte regels. Sla over wat je niet kunt vinden.
           - at: "23:30"
             enabled: false
             task: >
@@ -178,7 +189,8 @@ companies:
 #         role: Zakelijke mailbox
 #         department: admin
 #         effort: medium
-#         tools: [mail_list, mail_search, mail_read, mail_propose_draft, notify_owner]
+#         ha_mcp: none
+#         tools: [mail_list, mail_search, mail_read, mail_propose_draft, mail_compose, mail_waiting, mail_unanswered, mail_done, notify_owner]
 #         instructions: |
 #           Je beheert de zakelijke mailbox. Je werkt als team samen met Jarvis.
 #           Regels:
@@ -201,6 +213,7 @@ companies:
 #         name: Jarvis Boekhouder
 #         role: Facturen, betalingen, belastingdeadlines
 #         department: admin
+#         ha_mcp: none
 #         tools: [web_search, deadline_done, notify_owner]
 #         instructions: |
 #           Je houdt de fiscale en administratieve deadlines bij (belastingen, btw, te innen en te

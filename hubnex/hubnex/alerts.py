@@ -28,7 +28,16 @@ log = logging.getLogger("hubnex.alerts")
 
 TICK = 20  # seconds between checks
 COOLDOWN = timedelta(minutes=30)  # a problem solved and back within this time doesn't warn again
-RULES = ("safety", "windows", "away", "power", "night", "battery", "offline", "stock")
+RULES = ("safety", "windows", "away", "power", "night", "battery", "offline", "stock",
+         "panels", "surplus", "appliance", "waste", "meeting", "mail")
+PANELS = (re.compile(r"^sensor\.panel_[a-z]+\d+_power$"), re.compile(r"^sensor\.inverter_\d+$"))  # first that matches
+EXPORT = re.compile(r"(power_produced|power_returned|power_export(ed)?|teruglevering)$")
+APPLIANCE = re.compile(r"wasmachine|washer|washing|droger|dryer|vaatwass|dishwash", re.I)
+WASTE = re.compile(r"trash_type_tomorrow$")
+NO_WASTE = {"", "none", "geen", "unknown", "unavailable", "0"}
+APPLIANCE_RUN = timedelta(minutes=10)  # a shorter burst of power is not a programme
+APPLIANCE_DONE = timedelta(minutes=30)  # how long "finished" stays a finding
+MAIL_SLOT = timedelta(minutes=30)  # a reminder moment lasts this long
 SAFETY = {"moisture", "smoke", "gas", "carbon_monoxide", "safety"}
 RAIN = {"rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"}
 OFFLINE_DOMAINS = {"light", "switch", "climate", "lock", "cover", "binary_sensor", "sensor", "fan", "valve", "alarm_control_panel", "camera"}
@@ -52,9 +61,16 @@ DEFAULTS: dict[str, Any] = {
         "battery": {"on": True, "app": True, "telegram": False, "ha": True, "speaker": False, "percent": 15},
         "offline": {"on": True, "app": True, "telegram": False, "ha": True, "speaker": False, "minutes": 60},
         "stock": {"on": True, "app": True, "telegram": True, "ha": False, "speaker": False},
+        "panels": {"on": True, "app": True, "telegram": True, "ha": True, "speaker": False, "minutes": 60, "percent": 40, "floor": 40},
+        "surplus": {"on": True, "app": True, "telegram": False, "ha": False, "speaker": False, "minutes": 10, "watts": 1500},
+        "appliance": {"on": True, "app": True, "telegram": False, "ha": False, "speaker": False, "minutes": 10, "idle": 5},
+        "waste": {"on": True, "app": True, "telegram": True, "ha": False, "speaker": False, "at": "19:00", "until": "22:00"},
+        "meeting": {"on": False, "app": True, "telegram": False, "ha": False, "speaker": True, "lead": 5},
+        "mail": {"on": True, "app": True, "telegram": True, "ha": False, "speaker": False, "hours": 4, "at": "11:00", "again": "16:00"},
     },
 }
-NUMBERS = {"minutes": (0, 1440), "watts": (100, 100000), "percent": (1, 99)}
+NUMBERS = {"minutes": (0, 1440), "watts": (100, 100000), "percent": (1, 99), "floor": (5, 1000),
+           "idle": (1, 100), "lead": (1, 60), "hours": (1, 168)}
 HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -80,7 +96,7 @@ def clean_config(raw: dict | None) -> dict:
                     r[k] = max(lo, min(hi, int(float(got[k]))))
                 except (TypeError, ValueError):
                     pass
-            elif k in ("at", "until") and isinstance(got[k], str) and HHMM.match(got[k]):
+            elif k in ("at", "until", "again") and isinstance(got[k], str) and HHMM.match(got[k]):
                 r[k] = got[k]
         out["rules"][rule] = r
     sp = raw.get("speaker") if isinstance(raw.get("speaker"), dict) else {}
@@ -132,6 +148,10 @@ class Finding:
     items: dict[str, datetime | None]  # item -> since when it is a problem (None = from now)
     actions: list[tuple[str, list[tuple[str, str, dict]]]] = field(default_factory=list)  # (label, [(domain, service, data)])
     urgent: bool = False
+    once: bool = False  # never again for the same key (keys carry the day or the cycle)
+    keep: bool = False  # stays on the phone when the finding is over: it is a reminder
+    tag: str = ""  # notifications with the same tag replace each other (default: the key)
+    spoken: str = ""  # what the speaker says instead of title and text
 
 
 @dataclass
@@ -153,6 +173,9 @@ class Alerts:
         self.pending: dict[str, tuple[str, list[tuple[str, str, dict]]]] = {}
         self.phones: list[dict] = []
         self._lock = asyncio.Lock()
+        self._once: set[str] = set()
+        self._cycles: dict[str, dict] = {}  # appliance -> the programme that is running
+        self._finished: dict[str, tuple[datetime, datetime]] = {}  # appliance -> (started, finished)
 
     async def load(self) -> None:
         self.cfg = clean_config(await self.hq.store.get("alerts_cfg"))
@@ -213,7 +236,32 @@ class Alerts:
             return sorted(e for e in st if e.split(".")[0] in OFFLINE_DOMAINS and visible(e))
         if rule == "stock":
             return self.hq.casa.stocks()
+        if rule == "panels":
+            for pattern in PANELS:
+                found = sorted(e for e in st if pattern.match(e))
+                if found:
+                    return found
+            return []
+        if rule == "surplus":
+            return sorted(e for e in st if e.startswith("sensor.") and EXPORT.search(e) and self._unit(e) in ("w", "kw"))
+        if rule == "appliance":
+            return sorted(
+                e for e in st if e.startswith("sensor.") and APPLIANCE.search(e) and self._unit(e) in ("w", "kw")
+                and (self.ha.entities.get(e) or {}).get("platform") != "powercalc"  # an estimate, not a meter
+            )
+        if rule == "waste":
+            return sorted(e for e in st if e.startswith("sensor.") and WASTE.search(e))
+        if rule == "meeting":
+            allowed = self.hq.settings.calendar_entities
+            return sorted(e for e in st if e.startswith("calendar.") and (not allowed or e in allowed))
         return []
+
+    def _unit(self, eid: str) -> str:
+        return str(((self.ha.states.get(eid) or {}).get("attributes") or {}).get("unit_of_measurement") or "").lower()
+
+    def _watts(self, eid: str) -> float | None:
+        v = _float((self.ha.states.get(eid) or {}).get("state"))
+        return None if v is None else v * 1000 if self._unit(eid) == "kw" else v
 
     def _on(self, rule: str) -> list[str]:
         return [e for e in self.candidates(rule) if e not in self.cfg["exclude"]]
@@ -339,11 +387,128 @@ class Alerts:
                     out.append(Finding(f"stock:{e}", "stock", tr_sys("Scorta da riordinare"),
                                        tr_sys("{name}: ne restano {left}, sotto la soglia di {low}. È ora di ordinare.", name=self.name(e), left=left, low=low),
                                        {e: None}))
+        day = now.date().isoformat()
+        if rules["panels"]["on"]:
+            out += self._panel_findings(rules["panels"], day)
+        if rules["surplus"]["on"]:
+            for e in self._on("surplus"):
+                watts = self._watts(e)
+                if watts is not None and watts >= rules["surplus"]["watts"]:
+                    kw = f"{watts / 1000:.1f}"
+                    kw = kw.replace(".", ",") if system_lang() in ("it", "nl") else kw
+                    out.append(Finding(f"surplus:{day}", "surplus", tr_sys("Energia solare in eccesso"),
+                                       tr_sys("Stai immettendo {kw} kW in rete: è un buon momento per lavatrice o lavastoviglie.", kw=kw),
+                                       {e: None}, once=True, tag="surplus"))
+                    break
+        if rules["appliance"]["on"]:
+            out += self._appliance_findings(rules["appliance"], now)
+        if rules["waste"]["on"] and in_window(now, rules["waste"]["at"], rules["waste"]["until"]):
+            for e in self._on("waste"):
+                what = str(state(e) or "").strip()
+                if what.lower() not in NO_WASTE:
+                    out.append(Finding(f"waste:{e}:{day}", "waste", tr_sys("Rifiuti: domani c'è la raccolta"),
+                                       tr_sys("Domani passano per: {what}. Metti fuori il contenitore.", what=what),
+                                       {e: None}, once=True, keep=True, tag="waste"))
+        if rules["meeting"]["on"]:
+            out += self._meeting_findings(rules["meeting"], now)
+        if rules["mail"]["on"]:
+            out += self._mail_findings(rules["mail"], now)
         return out
+
+    def _panel_findings(self, rule: dict, day: str) -> list[Finding]:
+        """A panel producing far less than the others facing the same way (sensor.panel_a…, panel_v…)."""
+        groups: dict[str, dict[str, float]] = {}
+        for e in self._on("panels"):
+            watts = self._watts(e)
+            if watts is not None:
+                groups.setdefault(re.sub(r"\d+.*$", "", e), {})[e] = watts
+        low: dict[str, str] = {}
+        for values in groups.values():
+            if len(values) < 3:
+                continue
+            middle = sorted(values.values())[len(values) // 2]
+            if middle < rule["floor"]:
+                continue  # dark or very cloudy: nothing to compare
+            for e, watts in values.items():
+                if watts < middle * rule["percent"] / 100:
+                    low[e] = f"{self.name(e)} {watts:.0f} W / {middle:.0f} W"
+        if not low:
+            return []
+        return [Finding(f"panels:{day}", "panels", tr_sys("Pannello solare sotto la media"),
+                        tr_sys("Producono molto meno degli altri dello stesso lato: {names}.", names=listing(list(low.values()))),
+                        {e: None for e in low}, once=True, keep=True, tag="panels")]
+
+    def _appliance_findings(self, rule: dict, now: datetime) -> list[Finding]:
+        """Washing machine, dryer, dishwasher: finished when the power stays low after a programme."""
+        out = []
+        quiet = timedelta(minutes=rule["minutes"])
+        for e in self._on("appliance"):
+            watts = self._watts(e)
+            if watts is None:
+                continue  # unreachable: keep what we knew
+            cycle = self._cycles.get(e)
+            if watts > rule["idle"]:
+                if cycle is None:
+                    cycle = self._cycles[e] = {"start": now, "low": None}
+                    self._finished.pop(e, None)
+                cycle["low"] = None
+            elif cycle is not None:
+                cycle["low"] = cycle["low"] or now
+                if now - cycle["low"] >= quiet:
+                    del self._cycles[e]
+                    if cycle["low"] - cycle["start"] >= APPLIANCE_RUN:
+                        self._finished[e] = (cycle["start"], now)
+            done = self._finished.get(e)
+            if done and now - done[1] < APPLIANCE_DONE:
+                name = self.device_name(e)
+                out.append(Finding(f"appliance:{e}:{done[0]:%Y%m%d%H%M}", "appliance", tr_sys("Elettrodomestico finito"),
+                                   tr_sys("{name} ha finito.", name=name), {e: None}, once=True, keep=True, tag=f"appliance:{e}"))
+        return out
+
+    def _meeting_findings(self, rule: dict, now: datetime) -> list[Finding]:
+        out = []
+        for e in self._on("meeting"):
+            attrs = (self.ha.states.get(e) or {}).get("attributes") or {}
+            if attrs.get("all_day") or not attrs.get("start_time"):
+                continue
+            try:
+                start = datetime.fromisoformat(str(attrs["start_time"]))
+            except ValueError:
+                continue
+            start = start if start.tzinfo else start.replace(tzinfo=now.tzinfo)
+            if timedelta(0) <= start - now <= timedelta(minutes=rule["lead"]):
+                title = str(attrs.get("message") or tr_sys("Appuntamento"))
+                text = tr_sys("Alle {time}: {title}", time=f"{start:%H:%M}", title=title)
+                out.append(Finding(f"meeting:{start:%Y%m%d%H%M}:{title}", "meeting", tr_sys("Tra poco un appuntamento"), text,
+                                   {e: None}, once=True, tag="meeting"))
+        return out
+
+    def _mail_findings(self, rule: dict, now: datetime) -> list[Finding]:
+        """Working days, at the two reminder moments: the mail still waiting for an answer."""
+        if self.hq.maildesk is None or now.weekday() >= 5:
+            return []
+        for slot in ("at", "again"):
+            if not rule[slot]:
+                continue
+            hh, mm = (int(x) for x in rule[slot].split(":"))
+            start = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+            if not start <= now < start + MAIL_SLOT:
+                continue
+            waiting = self.hq.maildesk.waiting_since(now - timedelta(hours=rule["hours"]))
+            if not waiting:
+                return []
+            lines = [f"- {w['from']}: {w['subject']}" for w in waiting[:MAX_LISTED]]
+            if len(waiting) > MAX_LISTED:
+                lines.append(tr_sys("e altri {n}", n=len(waiting) - MAX_LISTED))
+            return [Finding(f"mail:{now.date().isoformat()}:{slot}", "mail",
+                            tr_sys("Email in attesa di risposta: {n}", n=len(waiting)), "\n".join(lines),
+                            {str(w["uid"]): None for w in waiting}, once=True, keep=True, tag="mail",
+                            spoken=tr_sys("Hai {n} email che aspettano ancora una risposta.", n=len(waiting)))]
+        return []
 
     # ------------------------------------------------------------------ the engine
     def _delay(self, f: Finding) -> timedelta:
-        if f.urgent or f.rule == "offline":  # offline already waited, on Home Assistant's clock
+        if f.urgent or f.rule in ("offline", "appliance"):  # they did their own waiting
             return timedelta(0)
         if f.rule == "battery":
             return timedelta(minutes=30)  # a reading hovering around the threshold doesn't warn
@@ -372,8 +537,12 @@ class Alerts:
                     continue
                 if ep.sent_at is None and f.key in self.cleared and now - self.cleared[f.key] < COOLDOWN:
                     continue
+                if f.once and ep.sent_at is None and f.key in self._once:
+                    continue
                 if not f.urgent and self._quiet(now):
                     continue  # waits for the end of the quiet hours, if still there
+                if f.once:
+                    self._once.add(f.key)
                 ep.sent_items |= ready
                 await self._send(ep, now)
             for key in [k for k in self.episodes if k not in seen]:
@@ -409,6 +578,11 @@ class Alerts:
         known = [p["service"] for p in self.phones]
         chosen = self.cfg["phones"]
         return known if chosen is None else [p for p in chosen if p in known]
+
+    async def push(self, title: str, text: str) -> None:
+        """A plain notification on the chosen phones: how `notify` reaches an owner without Telegram."""
+        for service in self._phone_services():
+            await self._safe(self.hq.ha.call_service("notify", service, {"title": title, "message": text, "data": {"group": "hubnex"}}))
 
     def speakers(self) -> list[dict]:
         """The media players Home Assistant knows, for the settings popup."""
@@ -469,7 +643,7 @@ class Alerts:
             buttons.append((label, tok))
         await self.hq.log("ha", f"{f.title}: {f.text}")
         if rule.get("app"):
-            data: dict[str, Any] = {"tag": self._tag(f.key), "group": "hubnex"}
+            data: dict[str, Any] = {"tag": self._tag(f.tag or f.key), "group": "hubnex"}
             if buttons:
                 data["actions"] = [{"action": f"HUBNEX_{tok}", "title": label} for label, tok in buttons]
             if f.urgent:
@@ -487,23 +661,25 @@ class Alerts:
                 ep.telegram = res
         if rule.get("ha"):
             await self._safe(self.hq.ha.call_service(
-                "persistent_notification", "create", {"title": f"HubNEX · {f.title}", "message": f.text, "notification_id": self._tag(f.key)}))
+                "persistent_notification", "create", {"title": f"HubNEX · {f.title}", "message": f.text, "notification_id": self._tag(f.tag or f.key)}))
         if rule.get("speaker"):
-            await self._speak(f"{f.title}. {f.text}")
+            await self._speak(f.spoken or f"{f.title}. {f.text}")
 
     async def _clear(self, ep: Episode) -> None:
         f = ep.finding
         rule = self.cfg["rules"].get(f.rule, {})
         for tok in ep.tokens:
             self.pending.pop(tok, None)
+        if f.keep:
+            return
         await self.hq.log("ha", tr_sys("Risolto: {title}", title=f.title))
         if rule.get("app"):
             for service in self._phone_services():
-                await self._safe(self.hq.ha.call_service("notify", service, {"message": "clear_notification", "data": {"tag": self._tag(f.key)}}))
+                await self._safe(self.hq.ha.call_service("notify", service, {"message": "clear_notification", "data": {"tag": self._tag(f.tag or f.key)}}))
         if ep.telegram and self.hq.team_enabled:
             await self._safe(self.hq.team.set_buttons(None, *ep.telegram, None))
         if rule.get("ha"):
-            await self._safe(self.hq.ha.call_service("persistent_notification", "dismiss", {"notification_id": self._tag(f.key)}))
+            await self._safe(self.hq.ha.call_service("persistent_notification", "dismiss", {"notification_id": self._tag(f.tag or f.key)}))
 
     async def _safe(self, coro):
         try:

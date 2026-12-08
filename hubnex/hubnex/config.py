@@ -58,6 +58,12 @@ ADDON_OPTIONS = {
     "check_interval_minutes": "MAIL_CHECK_INTERVAL_MINUTES",
     "notify_min_priority": "MAIL_NOTIFY_MIN_PRIORITY",
     "mail_ignore": "MAIL_IGNORE",
+    "mail2_user": "MAIL2_USER",
+    "mail2_password": "MAIL2_PASSWORD",
+    "mail2_imap_host": "MAIL2_IMAP_HOST",
+    "mail2_imap_port": "MAIL2_IMAP_PORT",
+    "mail2_smtp_host": "MAIL2_SMTP_HOST",
+    "mail2_smtp_port": "MAIL2_SMTP_PORT",
     "elevenlabs_api_key": "ELEVENLABS_API_KEY",
     "elevenlabs_voice_id": "ELEVENLABS_VOICE_ID",
     "elevenlabs_model": "ELEVENLABS_MODEL",
@@ -273,6 +279,7 @@ class Settings:
     telegram_user_id: str = ""  # the only person the bots obey
     telegram_voice_replies: bool = True
     mail: MailSettings = field(default_factory=MailSettings)
+    mail2: MailSettings = field(default_factory=MailSettings)  # an optional second mailbox
     # Voice from Home Assistant's own text-to-speech (Piper, HA Cloud, Google…) instead of ElevenLabs
     voice_tts_entity: str = ""  # e.g. tts.piper
     language: str = "auto"  # auto (Home Assistant's) | it | en | nl
@@ -370,6 +377,15 @@ class Settings:
                 check_interval_minutes=int(e("MAIL_CHECK_INTERVAL_MINUTES") or 5),
                 notify_min_priority=PRIORITY.get((e("MAIL_NOTIFY_MIN_PRIORITY") or "gemiddeld").strip().lower(), "media"),
                 mail_ignore=tuple(x.strip().lower() for x in (e("MAIL_IGNORE") or "").replace(";", ",").split(",") if x.strip()),
+            ),
+            mail2=MailSettings(
+                user=e("MAIL2_USER", ""),
+                password=e("MAIL2_PASSWORD", ""),
+                imap_host=e("MAIL2_IMAP_HOST") or "",
+                imap_port=int(e("MAIL2_IMAP_PORT") or 993),
+                smtp_host=e("MAIL2_SMTP_HOST") or "",
+                smtp_port=int(e("MAIL2_SMTP_PORT") or 465),
+                from_name=e("MAIL_FROM_NAME", ""),
             ),
             elevenlabs_key=e("ELEVENLABS_API_KEY", ""),
             elevenlabs_voice=e("ELEVENLABS_VOICE_ID", ""),

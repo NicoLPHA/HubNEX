@@ -59,6 +59,18 @@ configuration:
     name: Mailbox
   mail_password:
     name: Wachtwoord van de mailbox
+  mail2_user:
+    name: Tweede mailbox
+  mail2_password:
+    name: Wachtwoord van de tweede mailbox
+  mail2_imap_host:
+    name: IMAP-server (tweede mailbox)
+  mail2_imap_port:
+    name: IMAP-poort (tweede mailbox)
+  mail2_smtp_host:
+    name: SMTP-server (tweede mailbox)
+  mail2_smtp_port:
+    name: SMTP-poort (tweede mailbox)
   mail_from_name:
     name: Naam van de afzender
   mail_signature:

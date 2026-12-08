@@ -427,6 +427,8 @@ class HQ:
         await self.log("notify", text, agent_id)
         if self.team_enabled:
             await self.team.post(agent_id, text, CURRENT_CHAT.get() or self.team.home_chat)
+        else:
+            await self.alerts.push(self.org.boss_name, text)
 
     def _jarvis_channel(self, chat: int | None = None) -> str:
         chat = chat or (self.team.home_chat if self.team_enabled else None)

@@ -352,6 +352,8 @@ class TelegramTeam:
             )
             await self.post(agent_id, answer, chat_id)
             files = " (" + tr_sys("{n} allegati", n=len(attachments)) + ")" if attachments else ""
+            if agent_id == MAIL_AGENT_ID:  # what a mail says stays out of Jarvis' history
+                return
             await self.hq.note(
                 tr_sys("Il proprietario ha chiesto a {who}: «{text}». Risposta: {answer}",
                        who=self.hq.agent_name(agent_id) + files, text=text, answer=answer[:800]),

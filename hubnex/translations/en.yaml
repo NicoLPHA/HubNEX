@@ -60,6 +60,18 @@ configuration:
     name: Mailbox
   mail_password:
     name: Mail password
+  mail2_user:
+    name: Second mailbox
+  mail2_password:
+    name: Second mailbox password
+  mail2_imap_host:
+    name: IMAP server (second mailbox)
+  mail2_imap_port:
+    name: IMAP port (second mailbox)
+  mail2_smtp_host:
+    name: SMTP server (second mailbox)
+  mail2_smtp_port:
+    name: SMTP port (second mailbox)
   mail_from_name:
     name: Sender name
   mail_signature:

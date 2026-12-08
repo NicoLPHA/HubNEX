@@ -65,6 +65,18 @@ configuration:
     name: Casella email
   mail_password:
     name: Password email
+  mail2_user:
+    name: Seconda casella
+  mail2_password:
+    name: Password della seconda casella
+  mail2_imap_host:
+    name: Server IMAP (seconda casella)
+  mail2_imap_port:
+    name: Porta IMAP (seconda casella)
+  mail2_smtp_host:
+    name: Server SMTP (seconda casella)
+  mail2_smtp_port:
+    name: Porta SMTP (seconda casella)
   mail_from_name:
     name: Nome mittente
     description: Es. "Ing. Mario Rossi - Azienda srl".

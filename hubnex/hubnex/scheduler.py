@@ -9,8 +9,10 @@ import time
 from datetime import date, datetime, timedelta
 
 from hubnex.config import Routine
+from hubnex.context import ORIGIN
 from hubnex.hq import HQ
 from hubnex.i18n import tr_sys
+from hubnex.tools import followups
 
 log = logging.getLogger("hubnex.scheduler")
 
@@ -83,12 +85,33 @@ class Scheduler:
                 elif r.at and is_due_at(r, now, self._last_at.get(key)):
                     self._last_at[key] = now.date()
                     self._fire(spec.id, r)
+        await self.check_followups(now)
         await self.check_deadlines(now)
 
     def _fire(self, agent_id: str, routine: Routine) -> None:
         log.info("routine %s: %s", agent_id, routine.task[:60])
         # Routines speak up with notify_owner only when there is something worth saying.
         self.hq.run_agent_background(agent_id, routine.task, source="routine", report=False)
+
+    async def check_followups(self, now: datetime) -> None:
+        for item in await followups.due(self.hq, now):
+            task = tr_sys("Controllo che avevi programmato: {task}", task=item["task"])
+            if self.hq.org.agent(item["agent"]):
+                self.hq.run_agent_background(item["agent"], task, source="routine", report=True)
+            else:  # Jarvis himself
+                job = asyncio.create_task(self._ask_jarvis(task))
+                self.hq._background.add(job)
+                job.add_done_callback(self.hq._background.discard)
+
+    async def _ask_jarvis(self, task: str) -> None:
+        ORIGIN.set("routine")  # this task only: look and report, change nothing
+        try:
+            reply = await self.hq.chat("followup", task)
+        except Exception as exc:
+            log.exception("controllo programmato fallito")
+            reply = f"{task}: {exc}"
+        if reply:
+            await self.hq.notify(f"🔔 {reply}")
 
     async def check_deadlines(self, now: datetime) -> None:
         for d in await self.hq.store.deadlines():

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta
 from email.utils import parseaddr
 import json
 import logging
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 from hubnex.i18n import system_lang, tr, tr_sys
 from hubnex.context import CURRENT_CHAT
 from hubnex.integrations.mail import MailClient
+from hubnex.integrations.mailboxes import Mailboxes
 from hubnex.llm import complete
 
 if TYPE_CHECKING:
@@ -49,6 +51,9 @@ TRIAGE_SCHEMA = {
     "additionalProperties": False,
 }
 
+WAITING = "mail_waiting"  # important mail still without an answer
+WAITING_DAYS = 21  # older than this it is not a reminder any more
+
 Buttons = list[list[tuple[str, str]]]  # rows of (label, callback_data)
 Answer = Callable[[str | None, bool], Awaitable[None]]  # (toast text, show as alert)
 EditButtons = Callable[[Buttons | None], Awaitable[None]]
@@ -72,7 +77,11 @@ class MailDesk:
     def __init__(self, hq: "HQ"):
         self.hq = hq
         self.settings = hq.settings.mail
-        self.client = MailClient(self.settings)
+        second = hq.settings.mail2
+        self.client = (Mailboxes([MailClient(self.settings), MailClient(second)]) if second.enabled
+                       else MailClient(self.settings))
+        self.waiting: dict[str, dict] = {}
+        self._waiting_loaded = False
 
     @property
     def team(self):
@@ -81,12 +90,65 @@ class MailDesk:
     def _home_chat(self) -> int | None:
         return CURRENT_CHAT.get() or (self.team.home_chat if self.team else None)
 
+    # ------------------------------------------------------------------ mail waiting for an answer
+    async def load_waiting(self) -> None:
+        if not self._waiting_loaded:
+            self.waiting = await self.hq.store.get(WAITING) or {}
+            self._waiting_loaded = True
+
+    async def _save_waiting(self) -> None:
+        await self.hq.store.put(WAITING, self.waiting)
+
+    def waiting_since(self, before: datetime) -> list[dict]:
+        """What came in before `before` and is still open, oldest first."""
+        return sorted((w for w in self.waiting.values() if datetime.fromisoformat(w["since"]) <= before),
+                      key=lambda w: w["since"])
+
+    async def forget_waiting(self, uid: int) -> bool:
+        await self.load_waiting()
+        if self.waiting.pop(str(int(uid)), None) is None:
+            return False
+        await self._save_waiting()
+        return True
+
+    async def refresh_waiting(self) -> None:
+        """Drop what was answered (also from another mail program), moved away or is too old."""
+        await self.load_waiting()
+        if not self.waiting:
+            return
+        before = dict(self.waiting)
+        limit = self.hq.now() - timedelta(days=WAITING_DAYS)
+        self.waiting = {k: w for k, w in self.waiting.items() if datetime.fromisoformat(w["since"]) > limit}
+        try:
+            done = await asyncio.to_thread(self.client.handled, [w["uid"] for w in self.waiting.values()]) if self.waiting else set()
+            for uid in done:
+                self.waiting.pop(str(uid), None)
+        except Exception as exc:
+            log.warning("controllo delle email in attesa: %s", exc)
+        if self.waiting != before:
+            await self._save_waiting()
+
     # ------------------------------------------------------------------ drafts
     async def propose_draft(self, uid: int, body: str, reply_all: bool, chat: int | None = None) -> str:
         chat = chat or self._home_chat()
         original = await asyncio.to_thread(self.client.get_email, uid)
         msg = self.client.build_reply(original, body, reply_all)
         did = await self.hq.store.draft_add(uid, body, reply_all, msg["To"], msg["Subject"])
+        return await self._show_draft(did, msg, body, chat)
+
+    async def compose(self, to: str, subject: str, body: str, box: int = 0, chat: int | None = None) -> str:
+        """A draft of a new mail. Stored with uid = -box: there is no original to read."""
+        msg = self.client.build_new(to, subject, body, box)
+        did = await self.hq.store.draft_add(-box, body, False, msg["To"], msg["Subject"])
+        return await self._show_draft(did, msg, body, chat or self._home_chat())
+
+    async def _message(self, d: dict):
+        if d["uid"] <= 0:
+            return self.client.build_new(d["to_addr"], d["subject"], d["body"], -d["uid"])
+        original = await asyncio.to_thread(self.client.get_email, d["uid"])
+        return self.client.build_reply(original, d["body"], bool(d["reply_all"]))
+
+    async def _show_draft(self, did: int, msg, body: str, chat: int | None) -> str:
         if chat and self.team and self.team.enabled:
             text = (
                 f"✉️ {tr_sys('BOZZA')} #{did}\n{tr_sys('A')}: {msg['To']}"
@@ -115,7 +177,8 @@ class MailDesk:
         if not await self.hq.store.draft_claim(draft["id"]):
             raise DraftClosed()
         try:
-            original = await asyncio.to_thread(self.client.get_email, draft["uid"])
+            original = (await asyncio.to_thread(self.client.get_email, draft["uid"]) if draft["uid"] > 0
+                        else {"a": draft["to_addr"], "oggetto": draft["subject"]})
             spec = self.hq.org.agent(MAIL_AGENT_ID)
             prompt = "\n\n".join(
                 [
@@ -140,7 +203,10 @@ class MailDesk:
         finally:
             await self.hq.set_status(MAIL_AGENT_ID, "sleeping")
         await self._close(draft, "↻ " + tr_sys("sostituita da una nuova versione"), "replaced")
-        await self.propose_draft(draft["uid"], body, bool(draft["reply_all"]), chat=draft["chat_id"])
+        if draft["uid"] > 0:
+            await self.propose_draft(draft["uid"], body, bool(draft["reply_all"]), chat=draft["chat_id"])
+        else:
+            await self.compose(draft["to_addr"], draft["subject"], body, -draft["uid"], chat=draft["chat_id"])
 
     async def finish(self, draft_id: int, action: str) -> str:
         """send / save / drop a draft. Used by the Telegram buttons and the dashboard alike."""
@@ -153,8 +219,7 @@ class MailDesk:
             await self._close(d, "🗑 " + tr_sys("scartata"), "dropped")
             return tr("Scartata")
         try:
-            original = await asyncio.to_thread(self.client.get_email, d["uid"])
-            msg = self.client.build_reply(original, d["body"], bool(d["reply_all"]))
+            msg = await self._message(d)
             if action == "send":
                 await asyncio.to_thread(self.client.send, msg)
             else:
@@ -166,7 +231,12 @@ class MailDesk:
         if action == "send":
             note = "✅ " + tr_sys("inviata alle {time}", time=f"{self.hq.now():%H:%M}")
             await self.hq.log("mail", f"{tr_sys('Inviata a')} {d['to_addr']}: {msg['Subject']}", MAIL_AGENT_ID)
-            await self.hq.note(tr_sys("Il proprietario ha inviato la risposta a {to} (oggetto {subject}).", to=d['to_addr'], subject=msg['Subject']))
+            if d["uid"] > 0:
+                try:
+                    await asyncio.to_thread(self.client.mark_answered, d["uid"])
+                except Exception as exc:
+                    log.warning("email non segnata come risposta: %s", exc)
+                await self.forget_waiting(d["uid"])
             await self._close(d, note, "sent")
         else:
             note = "💾 " + tr_sys("salvata nella cartella {folder}", folder=folder)
@@ -245,21 +315,44 @@ class MailDesk:
                 return True
         return False
 
+    async def _new_in(self, index: int, client) -> tuple[list[dict], bool]:
+        """New mail of one mailbox since the last look; the flag: this was the first look."""
+        suffix = f":{index}" if index else ""
+        validity, max_uid = await asyncio.to_thread(client.mailbox_state)
+        last_uid = await self.hq.store.get("mail_last_uid" + suffix)
+        if await self.hq.store.get("mail_uidvalidity" + suffix) != validity or last_uid is None:
+            # First run (or mailbox rebuilt): start from now instead of announcing the whole inbox.
+            await self.hq.store.put("mail_uidvalidity" + suffix, validity)
+            await self.hq.store.put("mail_last_uid" + suffix, max_uid)
+            return [], True
+        new = await asyncio.to_thread(client.new_since, int(last_uid))
+        if new:
+            await self.hq.store.put("mail_last_uid" + suffix, max(e["uid"] for e in new))
+        if index:
+            new = [{**e, "uid": Mailboxes.uid(index, e["uid"]), "casella": client.cfg.user} for e in new]
+        return new, False
+
     async def check(self, manual_chat: int | None = None) -> None:
         chat = manual_chat or (self.team.home_chat if self.team else None)
-        validity, max_uid = await asyncio.to_thread(self.client.mailbox_state)
+        await self.refresh_waiting()
+        clients = getattr(self.client, "boxes", [self.client])
+        new: list[dict] = []
+        first, errors = False, []
+        for index, client in enumerate(clients):
+            try:
+                found, was_first = await self._new_in(index, client)
+                new += found
+                first = first or was_first
+            except Exception as exc:  # one mailbox down must not stop the other
+                log.warning("casella %s: %s", index + 1, exc)
+                errors.append(exc)
+        if errors and len(errors) == len(clients):
+            raise errors[0]
         await self.hq.store.put("mail_last_check", self.hq.now().strftime("%d/%m %H:%M"))
-        last_uid = await self.hq.store.get("mail_last_uid")
-        if await self.hq.store.get("mail_uidvalidity") != validity or last_uid is None:
-            # First run (or mailbox rebuilt): start from now instead of announcing the whole inbox.
-            await self.hq.store.put("mail_uidvalidity", validity)
-            await self.hq.store.put("mail_last_uid", max_uid)
+        if first and not new:
             if manual_chat:
                 await self.team.post(MAIL_AGENT_ID, tr_sys("Casella collegata. Da ora ti avviso delle nuove email."), chat)
             return
-        new = await asyncio.to_thread(self.client.new_since, int(last_uid))
-        if new:
-            await self.hq.store.put("mail_last_uid", max(e["uid"] for e in new))
         if not manual_chat:  # the ignored senders: not even sorted (no Claude cost)
             new = [e for e in new if not self.ignored(e["da"])]
         if not new:
@@ -271,6 +364,14 @@ class MailDesk:
             triaged = await self.triage(new)
         finally:
             await self.hq.set_status(MAIL_AGENT_ID, "sleeping")
+        await self.load_waiting()
+        for e in triaged:
+            if e["priorita"] == "alta" and not self.ignored(e["da"]):
+                self.waiting[str(e["uid"])] = {
+                    "uid": e["uid"], "from": e["da"].split("<")[0].strip().strip('"') or e["da"],
+                    "subject": e["oggetto"][:120], "since": self.hq.now().isoformat(),
+                }
+        await self._save_waiting()
         threshold = 0 if manual_chat else PRIO_ORDER.get(self.settings.notify_min_priority, 1)
         shown = sorted(
             (e for e in triaged if PRIO_ORDER.get(e["priorita"], 1) >= threshold),
@@ -291,7 +392,6 @@ class MailDesk:
         await self.hq.log("mail", text, MAIL_AGENT_ID)
         if chat and self.team and self.team.enabled:
             await self.team.post(MAIL_AGENT_ID, text, chat, rows)
-        await self.hq.note(tr_sys("Jarvis Mail ha segnalato nuove email:") + " " + text[:1200])
 
     def request_for_button(self, uid: int, action: str) -> str:
         if action == "read":

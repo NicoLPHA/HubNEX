@@ -1,5 +1,5 @@
 name: HubNEX
-version: "1.22.2"
+version: "1.23.0"
 slug: hubnex
 description: Het AI-hoofdkwartier voor thuis en werk - een team van Claude-agents, een 3D-dashboard in Home Assistant, Telegram, spraak en MCP-connectors.
 url: https://github.com/NicoLPHA/HubNEX
@@ -59,6 +59,12 @@ options:
   smtp_port: 465
   mail_user: ""
   mail_password: ""
+  mail2_user: ""
+  mail2_password: ""
+  mail2_imap_host: ""
+  mail2_imap_port: 993
+  mail2_smtp_host: ""
+  mail2_smtp_port: 465
   mail_from_name: ""
   mail_signature: ""
   check_interval_minutes: 5
@@ -133,6 +139,12 @@ schema:
   smtp_port: port
   mail_user: str?
   mail_password: password?
+  mail2_user: str?
+  mail2_password: password?
+  mail2_imap_host: str?
+  mail2_imap_port: port
+  mail2_smtp_host: str?
+  mail2_smtp_port: port
   mail_from_name: str?
   mail_signature: str?
   check_interval_minutes: int(1,120)

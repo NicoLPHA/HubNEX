@@ -297,6 +297,30 @@ of STARTTLS (587).
 - **Handtekening**: je kunt de HTML-handtekening uit je mailprogramma plakken.
 - Zet in de instructies van de mailagent je **belangrijke klanten**: hun e-mails krijgen hoge
   prioriteit.
+- **Vergeten e-mails:** elke nieuwe e-mail met hoge prioriteit blijft onthouden tot hij beantwoord is
+  (ook vanuit Thunderbird of je telefoon), uit de inbox is verdwenen of 21 dagen oud is. Op werkdagen
+  krijg je er een herinnering van (zie **Meldingen van het huis**). Zeg "die mail van … is al
+  afgehandeld" om er een te schrappen (tool `mail_done`).
+- **Nieuwe e-mail:** met de tool `mail_compose` maakt de mailagent ook een concept voor een nieuwe
+  e-mail. Ook die gaat pas weg als jij op Verstuur drukt.
+- **Tweede mailbox:** vul de opties `mail2_…` in. Beide mailboxen worden gecontroleerd en doorzocht;
+  een antwoord gaat vanuit de mailbox waar de e-mail binnenkwam. Elke nieuwe e-mail die gesorteerd
+  wordt kost Claude-tegoed, dus zet reclamedomeinen in `mail_ignore`.
+- Wat er in e-mails staat komt niet vanzelf in het gesprek met Jarvis (die het huis kan bedienen).
+  Vraag je Jarvis zelf iets over je mail, dan leest hij wel het antwoord van de mailagent.
+
+## Later nakijken
+
+Met `followup_add` kun je zeggen: "kijk over 10 minuten of de garage dicht is". De controle kan alleen
+kijken en melden, niets bedienen, en kan zelf geen nieuwe controle inplannen. Hooguit 20 tegelijk, tot
+7 dagen vooruit. Ze blijven bewaard na een herstart.
+
+## Handleidingen en bonnen
+
+Maak naast `agents.yaml` een map `documenten` en zet daar handleidingen, bonnen en garantiebewijzen in
+(PDF met tekst, txt, md, csv; hooguit 20 MB per bestand). Geef de agent de tools `doc_search` en
+`doc_read`. Een gescande PDF zonder tekstlaag kan hij niet lezen. De gevonden passages gaan naar het
+model, zet er dus niets in wat dat niet mag zien. De map zit **niet** in de HubNEX-back-up.
 
 ## Weergave Thuis
 
@@ -467,6 +491,12 @@ niets. Stel ze in via ⚙ Voorkeuren → **Meldingen van het huis**.
 | Lampen aan in de nacht | Lampen staan nog aan in de nachtelijke uren (standaard 23:30–06:00). Knop **Zet uit** |
 | Lege batterijen | Sensoren met een batterij onder 15% |
 | Apparaten niet bereikbaar | Apparaten die al meer dan een uur niet hebben gereageerd |
+| Zonnepanelen die achterblijven | Een paneel levert een uur lang minder dan 40% van de andere aan dezelfde kant (`sensor.panel_a1_power`, `panel_v1_power`, …) |
+| Zonne-energie over | Je levert meer dan 1500 W terug; hooguit één keer per dag |
+| Apparaat klaar | Wasmachine, droger of vaatwasser (herkend aan de naam van de vermogenssensor) is klaar |
+| Afval ophalen | De avond ervoor (`…trash_type_tomorrow`, bijvoorbeeld Afvalinfo) |
+| Afspraken die eraan komen | 5 minuten voor een afspraak; **standaard uit**, kies zelf de agenda's |
+| E-mails zonder antwoord | Op werkdagen om 11:00 en 16:00, voor belangrijke e-mails die al 4 uur wachten |
 
 **Waar ze aankomen**, per regel:
 
@@ -484,6 +514,9 @@ niets. Stel ze in via ⚙ Voorkeuren → **Meldingen van het huis**.
   teruggezet; laat het op 0 om het volume van de speaker ongemoeid te laten. De stille uren gelden ook
   voor de speakers, behalve bij lekkages, rook en gas. Zonder spraakengine (optie **Stem van Home
   Assistant** of een TTS-integratie zoals Piper of Home Assistant Cloud) is er niets om voor te lezen.
+
+Zonder Telegram komen ook de berichten van de agents (ochtendbriefing, geplande controles) als
+pushmelding op je telefoon.
 
 Hoe ze zich gedragen:
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.23.0
+- **Vergeten e-mails:** belangrijke e-mails zonder antwoord worden onthouden, met een herinnering op werkdagen.
+- **Nieuwe e-mail opstellen** en een **tweede mailbox** (`mail2_…`). Nieuwe tools: `mail_compose`,
+  `mail_waiting`, `mail_unanswered`, `mail_done`.
+- **Nieuwe huismeldingen** zonder Claude: zonnepanelen die achterblijven, zonne-energie over, apparaat klaar,
+  afval ophalen, afspraken die eraan komen.
+- **Later nakijken** (`followup_add`) en **handleidingen en bonnen doorzoeken** (`doc_search`, `doc_read`).
+- Ochtendbriefing als voorbeeldroutine (standaard uit).
+- Zonder Telegram komen berichten van de agents op je telefoon.
+- **Beveiliging:** de inhoud van nieuwe e-mails komt niet meer in de gespreksgeschiedenis van Jarvis.
+
 ## 1.22.2
 - **Mail versturen via poort 587 (STARTTLS)**, voor servers die geen SSL op poort 465 aanbieden. Het wachtwoord gaat
   pas over de lijn als de verbinding versleuteld is.
