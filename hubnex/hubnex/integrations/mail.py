@@ -1,4 +1,4 @@
-"""Accesso alla casella via IMAP/SMTP (SSL). Tutte le funzioni sono sincrone:
+"""Accesso alla casella via IMAP (SSL) e SMTP (SSL o STARTTLS). Tutte le funzioni sono sincrone:
 chiamarle con asyncio.to_thread. Le email vengono lette con BODY.PEEK,
 quindi Jarvis NON le segna come lette.
 
@@ -295,9 +295,22 @@ class MailClient:
         finally:
             conn.logout()
 
+    def _smtp(self) -> smtplib.SMTP:
+        """An encrypted connection to the outgoing server: STARTTLS on the submission port 587,
+        SSL from the start on any other port (465). Without encryption no login happens."""
+        context = ssl.create_default_context()
+        if self.cfg.smtp_port != 587:
+            return smtplib.SMTP_SSL(self.cfg.smtp_host, self.cfg.smtp_port, context=context, timeout=30)
+        conn = smtplib.SMTP(self.cfg.smtp_host, self.cfg.smtp_port, timeout=30)
+        try:
+            conn.starttls(context=context)  # raises if the server doesn't offer it
+        except Exception:
+            conn.close()
+            raise
+        return conn
+
     def send(self, msg: EmailMessage) -> None:
-        with smtplib.SMTP_SSL(self.cfg.smtp_host, self.cfg.smtp_port,
-                              context=ssl.create_default_context(), timeout=30) as s:
+        with self._smtp() as s:
             s.login(self.cfg.user, self.cfg.password)
             s.send_message(msg)
         # copia in Posta inviata (molti provider non la salvano da soli via SMTP)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.22.2
+- **Mail versturen via poort 587 (STARTTLS)**, voor servers die geen SSL op poort 465 aanbieden. Het wachtwoord gaat
+  pas over de lijn als de verbinding versleuteld is.
+
 ## 1.22.1
 - **Nederlands:** de resterende Italiaanse teksten zijn vertaald, onder meer de regel boven het citaat in een
   e-mailantwoord, antwoorden van de assistent, logboekregels, fouten in de plattegrondeditor en in `agents.yaml`,

@@ -282,7 +282,8 @@ tiende seconde. Onder het antwoord staat dan "Geleerd antwoord, zonder AI".
 
 ## Zakelijke mailbox
 
-Stel de IMAP/SMTP van je provider in (servers, SSL-poorten 993/465, gebruiker, wachtwoord).
+Stel de IMAP/SMTP van je provider in (servers, poorten, gebruiker, wachtwoord). IMAP gaat via SSL (993); SMTP via SSL (465)
+of STARTTLS (587).
 
 - Elke `check_interval_minutes` controleert hij de mailbox, sorteert de nieuwe e-mails (hoge,
   gemiddelde, lage prioriteit: `alta`, `media`, `bassa`) en meldt ze je vanaf `notify_min_priority`.
