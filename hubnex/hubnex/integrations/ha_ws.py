@@ -285,8 +285,8 @@ class HAWatcher:
     async def set_area(self, entity_id: str, area_id: str | None) -> None:
         if entity_id not in self.entities:
             raise HAWatcherError(
-                f"{entity_id} non ha un ID univoco in Home Assistant: l'area non si può assegnare, "
-                "aggiungila solo alla plancia"
+                tr("{entity} non ha un ID univoco in Home Assistant: l'area non si può assegnare, aggiungila solo alla plancia",
+                   entity=entity_id)
             )
         result = await self._command({"type": "config/entity_registry/update", "entity_id": entity_id, "area_id": area_id})
         entry = (result or {}).get("entity_entry") if isinstance(result, dict) else None

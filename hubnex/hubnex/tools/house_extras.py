@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
+from hubnex.i18n import tr_sys
 from hubnex.context import ORIGIN
 from hubnex.tools import ToolContext, tool
 from hubnex.tools.homeassistant import _clip, _ha
@@ -160,7 +161,7 @@ async def ha_scene_save(ctx: ToolContext, inp: dict):
         "entities": {e: _snapshot(states[e]) for e in ids},
     }
     await ctx.hq.store.put(SCENE_KEY, scenes)
-    await ctx.hq.log("ha", f"scena salvata: {key} ({len(ids)} apparecchi)", ctx.agent_id)
+    await ctx.hq.log("ha", tr_sys("scena salvata: {name} ({n} apparecchi)", name=key, n=len(ids)), ctx.agent_id)
     out = {"ok": True, "scena": scenes[key]["name"], "apparecchi": len(ids)}
     if skipped:
         out["scartate"] = skipped
@@ -207,7 +208,7 @@ async def ha_scene_apply(ctx: ToolContext, inp: dict):
             done += 1
         except Exception as exc:  # one unreachable lamp must not stop the others
             failed.append({"entity_id": eid, "errore": str(exc)[:120]})
-    await ctx.hq.log("ha", f"scena richiamata: {scene['name']} ({done} apparecchi)", ctx.agent_id)
+    await ctx.hq.log("ha", tr_sys("scena richiamata: {name} ({n} apparecchi)", name=scene['name'], n=done), ctx.agent_id)
     out = {"ok": not failed, "scena": scene["name"], "apparecchi_cambiati": done}
     if failed:
         out["non_riusciti"] = failed
@@ -295,7 +296,7 @@ async def ha_shopping_add(ctx: ToolContext, inp: dict):
             continue
         await ha.call_service("todo", "add_item", {"entity_id": eid, "item": item})
         added.append(item)
-    await ctx.hq.log("ha", f"lista della spesa {eid}: aggiunto {', '.join(added) or '-'}", ctx.agent_id)
+    await ctx.hq.log("ha", tr_sys("lista della spesa {list}: aggiunto {items}", list=eid, items=', '.join(added) or '-'), ctx.agent_id)
     out = {"ok": True, "lista": eid, "aggiunte": added}
     if existing:
         out["già_presenti"] = existing

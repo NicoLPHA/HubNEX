@@ -36,7 +36,7 @@ class HomeAssistant:
         except httpx.HTTPError as exc:
             raise HomeAssistantError(tr("Home Assistant non raggiungibile: {a}", a=exc)) from exc
         if r.status_code == 404:
-            raise HomeAssistantError(f"Non trovato: {path}")
+            raise HomeAssistantError(tr("Non trovato: {path}", path=path))
         if r.status_code >= 400:
             raise HomeAssistantError(f"HA {r.status_code}: {r.text[:300]}")
         return r.json() if r.content else None
@@ -195,7 +195,7 @@ class HomeAssistant:
         call on his own (unlocking, disarming) are allowed too."""
         if f"{domain}.{service}" in self.blocked and not by_owner:
             raise HomeAssistantError(
-                f"Il servizio {domain}.{service} è bloccato per sicurezza: chiedi all'utente di farlo a mano."
+                tr("Il servizio {service} è bloccato per sicurezza: chiedi all'utente di farlo a mano.", service=f"{domain}.{service}")
             )
         changed = await self._request("POST", f"/services/{domain}/{service}", json=data or {})
         return [{"entity_id": s["entity_id"], "state": s["state"]} for s in (changed or [])]

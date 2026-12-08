@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.22.1
+- **Nederlands:** de resterende Italiaanse teksten zijn vertaald, onder meer de regel boven het citaat in een
+  e-mailantwoord, antwoorden van de assistent, logboekregels, fouten in de plattegrondeditor en in `agents.yaml`,
+  en de voorbeeldplattegrond.
+- Telegram: ook `/status`, `/mail` en `/regels` (de Italiaanse opdrachten blijven werken).
+- Nieuwe dashboardkaarten: Claude schrijft naam, labels en vragen in de taal van de gebruiker.
+
 ## 1.22.0
 Overgenomen uit de fork emile-bodin/HubNEX (1.21.2 t/m 1.24.1), zonder het Claude Code-abonnement.
 - **Home Assistant-tools uit brAIn** (BRUH Automation, MIT; licentie in `hubnex/mcp_server/LICENSE-brain`): ongeveer

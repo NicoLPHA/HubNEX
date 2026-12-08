@@ -35,7 +35,7 @@ from hubnex.config import Settings, load_org
 from hubnex.context import ORIGIN
 from hubnex.graph import build_graph
 from hubnex.speech import for_voice
-from hubnex.i18n import REQUEST_LANG, norm, tr, tr_sys
+from hubnex.i18n import LANGS, REQUEST_LANG, norm, set_system_lang, tr, tr_sys
 from hubnex.hq import HQ
 from hubnex.actions import ActionClosed
 from hubnex.maildesk import DraftClosed
@@ -348,6 +348,8 @@ def create_app(settings: Settings | None = None, hq: HQ | None = None, start_wor
         if hq is None:
             # A backup restored from the dashboard: put in place before the database is opened.
             restored = apply_pending_restore(settings.db_path, config_dir(settings))
+            if settings.language in LANGS:
+                set_system_lang(settings.language)
             hq = HQ(settings, load_org(settings.agents_file), Store(settings.db_path))
         await hq.load()
         if restored:
@@ -959,7 +961,7 @@ def create_app(settings: Settings | None = None, hq: HQ | None = None, start_wor
     async def casa_card_draft(area_id: str, body: DraftIn, hq: HQ = Depends(get_hq)):
         """A free card described in words: Claude composes it with the house's real entities.
         It comes back for the editor; nothing is saved until the owner does."""
-        from hubnex.cardgen import CARD_SCHEMA, SYSTEM, card_prompt, entity_lines
+        from hubnex.cardgen import CARD_SCHEMA, SYSTEM, card_prompt, entity_lines, language_hint
 
         need_ha(hq)
         area = hq.watcher.areas.get(area_id)
@@ -968,7 +970,7 @@ def create_app(settings: Settings | None = None, hq: HQ | None = None, start_wor
         rooms = [(a, v.get("name") or a) for a, v in hq.watcher.areas.items()]
         prompt = card_prompt(area.get("name") or area_id, entity_lines(hq.casa, area_id), body.text, rooms)
         try:
-            raw = await complete(hq.client, model=hq.settings.model, system=SYSTEM, prompt=prompt, effort="low",
+            raw = await complete(hq.client, model=hq.settings.model, system=SYSTEM + language_hint(), prompt=prompt, effort="low",
                                  schema=CARD_SCHEMA, on_usage=hq.usage_for("cards"))
             data = json.loads(raw)
         except Exception as exc:
@@ -1125,7 +1127,7 @@ def create_app(settings: Settings | None = None, hq: HQ | None = None, start_wor
             )
             rooms, skipped = clean_suggestion(json.loads(raw), areas)
             if not rooms:
-                raise ValueError("nessuna stanza valida nella proposta")
+                raise ValueError(tr("nessuna stanza valida nella proposta"))
         except Exception as exc:
             raise HTTPException(502, f"{tr('proposta non riuscita')}: {exc}")
         await hq.log("system", tr_sys("Proposta della piantina: {n} stanze riconosciute", n=len(rooms)))

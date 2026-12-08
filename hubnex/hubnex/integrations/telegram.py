@@ -161,9 +161,9 @@ class TelegramTeam:
     def _register(self) -> None:
         for key, app in self.apps.items():
             app.add_handler(CommandHandler(["start", "id"], self.cmd_id))
-            app.add_handler(CommandHandler("stato", self.cmd_stato))
-            app.add_handler(CommandHandler("posta", self.cmd_posta))
-            app.add_handler(CommandHandler("regole", self.cmd_regole))
+            app.add_handler(CommandHandler(["stato", "status"], self.cmd_stato))
+            app.add_handler(CommandHandler(["posta", "mail"], self.cmd_posta))
+            app.add_handler(CommandHandler(["regole", "regels", "rules"], self.cmd_regole))
             if key == JARVIS:
                 app.add_handler(CommandHandler(["nuovo", "new", "nieuw"], self.cmd_nuovo))
             app.add_error_handler(self._on_error)
@@ -251,7 +251,7 @@ class TelegramTeam:
             if "mpeg" in ctype or "ogg" in ctype or "mp4" in ctype:
                 await ctx.bot.send_voice(chat_id, voice=bytes(audio))
             else:  # e.g. WAV from Piper: Telegram plays it as an audio file
-                await ctx.bot.send_audio(chat_id, audio=bytes(audio), filename="risposta.wav", title="Risposta")
+                await ctx.bot.send_audio(chat_id, audio=bytes(audio), filename="risposta.wav", title=tr_sys("Risposta"))
 
     async def on_text_jarvis(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
         msg = update.effective_message
@@ -351,9 +351,10 @@ class TelegramTeam:
                 agent_id, text, "user", history_channel=f"telegram:{chat_id}:{agent_id}", attachments=attachments
             )
             await self.post(agent_id, answer, chat_id)
-            files = f" ({len(attachments)} allegati)" if attachments else ""
+            files = " (" + tr_sys("{n} allegati", n=len(attachments)) + ")" if attachments else ""
             await self.hq.note(
-                f"Il proprietario ha chiesto a {self.hq.agent_name(agent_id)}{files}: «{text}». Risposta: {answer[:800]}",
+                tr_sys("Il proprietario ha chiesto a {who}: «{text}». Risposta: {answer}",
+                       who=self.hq.agent_name(agent_id) + files, text=text, answer=answer[:800]),
                 chat_id,
             )
         except Exception as exc:

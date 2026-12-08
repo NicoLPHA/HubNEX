@@ -11,6 +11,8 @@ import re
 from collections import Counter
 from typing import TYPE_CHECKING
 
+from hubnex.i18n import tr
+
 if TYPE_CHECKING:
     from hubnex.hq import HQ
 
@@ -53,7 +55,7 @@ async def build_graph(hq: "HQ") -> dict:
         links.append({"source": a, "target": b, "kind": kind})
 
     # --- structure
-    node("jarvis", "core", org.boss_name, "#4fd1ff", "Il capo del team")
+    node("jarvis", "core", org.boss_name, "#4fd1ff", tr("Il capo del team"))
     agent_color: dict[str, str] = {}
     for c in org.companies:
         node(f"c:{c.id}", "company", c.name, "#4fd1ff", c.description)

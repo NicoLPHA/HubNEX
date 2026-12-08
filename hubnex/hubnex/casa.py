@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
-from hubnex.i18n import tr
+from hubnex.i18n import lang, tr
 
 if TYPE_CHECKING:
     from hubnex.integrations.ha_ws import HAWatcher
@@ -68,6 +68,21 @@ floors:
       - { area: Camera da letto, x: 0, y: 60, w: 100, h: 40 }
 outside: []
 # energy: { power: sensor.consumo_casa, today: sensor.energia_oggi }
+"""
+
+EXAMPLE_LAYOUT_NL = """\
+# Plattegrond van de weergave Thuis. Elke kamer is een ruimte (area) van Home Assistant (zelfde naam of ID).
+# x, y, w, h zijn percentages van de tekening (0-100). Ruimtes die hier niet staan,
+# verschijnen onder de plattegrond; die in "outside" in de groep "Buiten".
+floors:
+  - name: Begane grond
+    aspect: 1.06        # breedte / hoogte van de tekening
+    rooms:
+      - { area: Woonkamer, x: 0, y: 0, w: 50, h: 60 }
+      - { area: Keuken, x: 50, y: 0, w: 50, h: 60 }
+      - { area: Slaapkamer, x: 0, y: 60, w: 100, h: 40 }
+outside: []
+# energy: { power: sensor.verbruik_huis, today: sensor.energie_vandaag }
 """
 
 
@@ -174,7 +189,7 @@ def clean_suggestion(raw: dict, areas: list[str]) -> tuple[list[dict], int]:
             skipped += 1
             continue
         area = known.get(str(r.get("area", "")).strip().lower(), "")
-        rooms.append({"area": area or str(r.get("label", "")).strip()[:60] or "Stanza", "linked": bool(area),
+        rooms.append({"area": area or str(r.get("label", "")).strip()[:60] or tr("Stanza"), "linked": bool(area),
                       **box, **({"points": points} if points else {}), "outline": bool(r.get("outline"))})
     return rooms, skipped
 
@@ -183,17 +198,17 @@ def polygon_box(raw: list) -> tuple[list[dict], dict]:
     """Validate a simple polygon and return its points and containing box."""
     # ponytail: 32 corners cover room outlines; raise this and the API limit for detailed tracing.
     if not isinstance(raw, list) or not 3 <= len(raw) <= 32:
-        raise LayoutError("Il contorno richiede da 3 a 32 angoli")
+        raise LayoutError(tr("Il contorno richiede da 3 a 32 angoli"))
     try:
         points = [{"x": float(p["x"]), "y": float(p["y"])} for p in raw]
     except (KeyError, TypeError, ValueError) as exc:
-        raise LayoutError("Angoli non validi") from exc
+        raise LayoutError(tr("Angoli non validi")) from exc
     if any(not math.isfinite(v) or not 0 <= v <= 100 for p in points for v in p.values()):
-        raise LayoutError("Angoli fuori dal disegno (0-100)")
+        raise LayoutError(tr("Angoli fuori dal disegno (0-100)"))
     points = [{k: round(v, 1) for k, v in p.items()} for p in points]
     vertices = [(p["x"], p["y"]) for p in points]
     if len(set(vertices)) != len(vertices):
-        raise LayoutError("Angoli ripetuti")
+        raise LayoutError(tr("Angoli ripetuti"))
     def cross(a, b, c):
         return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 
@@ -211,11 +226,11 @@ def polygon_box(raw: list) -> tuple[list[dict], dict]:
             if j == i + 1 or (i == 0 and j == n - 1):
                 continue
             if intersects(vertices[i], vertices[(i + 1) % n], vertices[j], vertices[(j + 1) % n]):
-                raise LayoutError("Il contorno incrocia sé stesso")
+                raise LayoutError(tr("Il contorno incrocia sé stesso"))
     area = sum(x * vertices[(i + 1) % n][1] - y * vertices[(i + 1) % n][0]
                for i, (x, y) in enumerate(vertices))
     if abs(area) < 0.2:
-        raise LayoutError("Contorno senza superficie")
+        raise LayoutError(tr("Contorno senza superficie"))
     xs, ys = [p["x"] for p in points], [p["y"] for p in points]
     return points, {"x": min(xs), "y": min(ys), "w": round(max(xs) - min(xs), 1), "h": round(max(ys) - min(ys), 1)}
 
@@ -253,7 +268,7 @@ def parse_layout(text: str) -> dict:
         raise LayoutError(tr("il file deve iniziare con floors: (oppure rooms: per un solo piano)"))
     raw = _keys(raw)
     if "rooms" in raw and "floors" not in raw:  # a single floor written without "floors:"
-        raw["floors"] = [{"name": raw.pop("name", "Piano terra"), "aspect": raw.pop("aspect", None), "rooms": raw.pop("rooms")}]
+        raw["floors"] = [{"name": raw.pop("name", tr("Piano terra")), "aspect": raw.pop("aspect", None), "rooms": raw.pop("rooms")}]
     unknown = set(raw) - {"floors", "outside", "energy"}
     if unknown:
         raise LayoutError(tr("chiave sconosciuta: {a} (valide: floors, outside, energy)", a=', '.join(sorted(unknown))))
@@ -268,12 +283,12 @@ def parse_layout(text: str) -> dict:
         for j, r in enumerate(f.get("rooms") or [], 1):
             r = _keys(r) if isinstance(r, dict) else r
             if not isinstance(r, dict) or not (r.get("area") or r.get("label")):
-                raise LayoutError(f"piano {i}, stanza {j}: serve 'area'")
+                raise LayoutError(tr("piano {a}, stanza {b}: serve 'area'", a=i, b=j))
             if r.get("points") is not None:
                 try:
                     points, box = polygon_box(r["points"])
                 except LayoutError as exc:
-                    raise LayoutError(f"piano {i}, stanza {r.get('area')}: {exc}") from exc
+                    raise LayoutError(tr("piano {a}, stanza {b}: {c}", a=i, b=r.get('area'), c=exc)) from exc
             else:
                 try:
                     box = {k: float(r[k]) for k in ("x", "y", "w", "h")}
@@ -288,7 +303,7 @@ def parse_layout(text: str) -> dict:
         image = str(f.get("image") or "")
         if image and not PLAN_IMAGE.fullmatch(image):
             raise LayoutError(tr("piano {a}: nome dell'immagine non valido", a=i))
-        floors.append({"name": str(f.get("name") or f"Piano {i}"), "aspect": max(0.3, min(aspect, 4.0)),
+        floors.append({"name": str(f.get("name") or tr("Piano {n}", n=i)), "aspect": max(0.3, min(aspect, 4.0)),
                        "rooms": rooms, **({"image": image} if image else {})})
         if not rooms:
             raise LayoutError(tr("piano {a}: nessuna stanza (manca rooms:)", a=i))
@@ -323,7 +338,7 @@ class Casa:
     def layout_text(self) -> str:
         if not self.path.exists():
             self.layout, self.layout_error, self._mtime = {"floors": [], "outside": [], "energy": {}}, None, None
-            return EXAMPLE_LAYOUT
+            return EXAMPLE_LAYOUT_NL if lang() == "nl" else EXAMPLE_LAYOUT
         self._mtime = self.path.stat().st_mtime
         text = self.path.read_text(encoding="utf-8")
         try:
@@ -352,11 +367,11 @@ class Casa:
         """The editor's plan as casa.yaml (still readable and editable by hand)."""
         floors = []
         for f in data.get("floors", []):
-            floor = {"name": f.get("name") or "Piano", "aspect": round(float(f.get("aspect") or 1.4), 3)}
+            floor = {"name": f.get("name") or tr("Piano"), "aspect": round(float(f.get("aspect") or 1.4), 3)}
             if f.get("image"):
                 floor["image"] = f["image"]
             if any(r.get("points") is None and any(r.get(k) is None for k in ("x", "y", "w", "h")) for r in f.get("rooms", [])):
-                raise LayoutError("Per una stanza rettangolare servono x, y, w, h")
+                raise LayoutError(tr("Per una stanza rettangolare servono x, y, w, h"))
             floor["rooms"] = [
                 {"area": r["area"], **({"points": r["points"]} if r.get("points") is not None
                                       else {k: round(float(r[k]), 1) for k in ("x", "y", "w", "h")}),
@@ -367,7 +382,7 @@ class Casa:
         doc = {"floors": floors, "outside": list(data.get("outside") or [])}
         if data.get("energy"):
             doc["energy"] = data["energy"]
-        text = "# Piantina della vista Casa (scritta dall'editor: puoi modificarla anche a mano)\n"
+        text = "# " + tr("Piantina della vista Casa (scritta dall'editor: puoi modificarla anche a mano)") + "\n"
         text += yaml.safe_dump(doc, allow_unicode=True, sort_keys=False, width=200)
         self.save_layout(text)
 

@@ -504,7 +504,7 @@ class HQ:
         """Let Jarvis know something that happened in the group without him being asked."""
         channel = self._jarvis_channel(chat)
         await self.store.chat_add(channel, "user", f"[nota dal gruppo] {text}")
-        await self.store.chat_add(channel, "assistant", "Preso nota.")
+        await self.store.chat_add(channel, "assistant", tr_sys("Preso nota."))
 
     async def on_usage(self, usage, model: str, agent_id: str = "system") -> None:
         tokens_in = (usage.input_tokens or 0) + (getattr(usage, "cache_read_input_tokens", 0) or 0) + (
@@ -808,7 +808,7 @@ class HQ:
         blocks = self.attachments.blocks(attachments) if attachments else []
         lock = self._agent_locks[agent_id]
         if lock.locked():
-            await self.set_status(agent_id, self.agents[agent_id].status, "in coda: " + task[:80])
+            await self.set_status(agent_id, self.agents[agent_id].status, tr_sys("in coda: {task}", task=task[:80]))
         async with lock:
             task_id = await self.store.task_start(agent_id, task, source)
             await self.set_status(agent_id, "thinking", None, task=task)
@@ -1073,7 +1073,7 @@ class HQ:
             log.exception("jarvis chat failed")
             await self.set_status(BOSS_ID, "error", str(exc)[:200], task=None)
             raise
-        reply = "" if result.text.strip() == SILENCE else result.text.replace(SILENCE, "").strip() or "Fatto."
+        reply = "" if result.text.strip() == SILENCE else result.text.replace(SILENCE, "").strip() or tr_sys("Fatto.")
         reply, said = split_voice(reply)  # the [VOCE] line is for the voice only
         await self._chat_event(channel, sid, "assistant", "text", reply or SILENCE, {"by": "jarvis"})
         st = self.agents[BOSS_ID]

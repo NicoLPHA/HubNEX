@@ -20,6 +20,8 @@ from typing import Any
 
 import httpx
 
+from hubnex.i18n import tr_sys
+
 log = logging.getLogger("hubnex.providers")
 
 PREFIXES = ("openai", "ollama", "compat")
@@ -256,14 +258,14 @@ class ProviderRouter:
     async def _call(self, provider: str, model: str, kwargs: dict) -> NS:
         ep = endpoints(self.settings)[provider]
         if not ep.url:
-            raise ProviderError(f"{provider}: manca l'indirizzo del server nelle opzioni dell'add-on")
+            raise ProviderError(tr_sys("{provider}: manca l'indirizzo del server nelle opzioni dell'add-on", provider=provider))
         if provider == "openai" and not ep.key:
-            raise ProviderError("openai: manca la chiave API nelle opzioni dell'add-on")
+            raise ProviderError(tr_sys("openai: manca la chiave API nelle opzioni dell'add-on"))
         headers = {"Authorization": f"Bearer {ep.key}"} if ep.key else {}
         try:
             r = await self._client().post(f"{ep.url}/chat/completions", json=request_body(provider, model, kwargs), headers=headers)
         except httpx.HTTPError as exc:
-            raise ProviderError(f"{provider} non raggiungibile ({ep.url}): {exc}") from exc
+            raise ProviderError(tr_sys("{provider} non raggiungibile ({url}): {error}", provider=provider, url=ep.url, error=exc)) from exc
         if r.status_code >= 400:
             try:
                 detail = (r.json().get("error") or {}).get("message") or r.text

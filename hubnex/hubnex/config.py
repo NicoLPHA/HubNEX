@@ -11,6 +11,8 @@ from pathlib import Path
 
 import yaml
 
+from hubnex.i18n import tr_sys
+
 
 def _load_dotenv(path: str = ".env") -> None:
     """Minimal .env loader so we don't need python-dotenv. Real env wins."""
@@ -490,7 +492,7 @@ class ConnectorSpec:
 def _searches(raw: dict, who: str) -> int:
     n = raw.get("max_searches", 5)
     if not isinstance(n, int) or isinstance(n, bool) or not 1 <= n <= 20:
-        raise ValueError(f"{who}: max_searches deve essere un numero da 1 a 20")
+        raise ValueError(tr_sys("{who}: max_searches deve essere un numero da 1 a 20", who=who))
     return n
 
 
@@ -508,8 +510,8 @@ def _ha_mcp(raw: dict, who: str) -> list[str] | None:
     groups = [str(g).strip().lower() for g in items if str(g).strip()]
     unknown = [g for g in groups if g not in HA_MCP_GROUPS]
     if unknown:
-        raise ValueError(f"{who}: ha_mcp, gruppo sconosciuto {', '.join(unknown)} "
-                         f"(validi: {', '.join(HA_MCP_GROUPS)}, all, none)")
+        raise ValueError(tr_sys("{who}: ha_mcp, gruppo sconosciuto {unknown} (validi: {valid}, all, none)",
+                                who=who, unknown=", ".join(unknown), valid=", ".join(HA_MCP_GROUPS)))
     return list(dict.fromkeys(groups))
 
 
@@ -517,10 +519,10 @@ def _connectors(raw) -> list[ConnectorSpec]:
     out = []
     for i, c in enumerate(raw or [], 1):
         if not isinstance(c, dict) or not c.get("name") or not c.get("url"):
-            raise ValueError(f"connettore {i}: servono name e url")
+            raise ValueError(tr_sys("connettore {n}: servono name e url", n=i))
         confirm = str(c.get("confirm", "writes"))
         if confirm not in ("writes", "always", "never"):
-            raise ValueError(f"connettore {c['name']}: confirm deve essere writes, always o never")
+            raise ValueError(tr_sys("connettore {name}: confirm deve essere writes, always o never", name=c['name']))
         agents = c.get("agents")
         out.append(ConnectorSpec(
             name=str(c["name"]),
@@ -583,9 +585,10 @@ def load_org(path: str) -> OrgChart:
         dept_ids = {d.id for d in departments}
         for a in c.get("agents", []):
             if a["id"] in seen:
-                raise ValueError(f"agent id duplicato: {a['id']}")
+                raise ValueError(tr_sys("agent id duplicato: {id}", id=a['id']))
             if a["department"] not in dept_ids:
-                raise ValueError(f"agente {a['id']}: reparto '{a['department']}' non esiste in {c['id']}")
+                raise ValueError(tr_sys("agente {id}: reparto '{department}' non esiste in {company}",
+                                        id=a['id'], department=a['department'], company=c['id']))
             seen.add(a["id"])
             agents.append(
                 AgentSpec(

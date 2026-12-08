@@ -67,7 +67,7 @@ class ActionDesk:
             await self._close(a, "failed", f"⚠️ {tr_sys('non riuscita: {exc}', exc=exc)}")
             raise
         await self._close(a, "done", note)
-        await self.hq.note(f"Il proprietario ha confermato: {a['summary'].splitlines()[0]} ({note}).")
+        await self.hq.note(tr_sys("Il proprietario ha confermato: {what} ({note}).", what=a['summary'].splitlines()[0], note=note))
         return note
 
     async def _close(self, a: dict, status: str, note: str) -> None:

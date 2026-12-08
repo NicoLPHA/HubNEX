@@ -16,6 +16,7 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, make_msgid, parseaddr, parsedate_to_datetime
 
+from hubnex.i18n import tr_sys
 from hubnex.config import MailSettings
 
 MAX_BODY_CHARS = 6000
@@ -164,7 +165,7 @@ class MailClient:
             out.append({
                 "uid": int(uid),
                 "da": _dec(h.get("From")),
-                "oggetto": _dec(h.get("Subject")) or "(senza oggetto)",
+                "oggetto": _dec(h.get("Subject")) or tr_sys("(senza oggetto)"),
                 "data": _fmt_date(h.get("Date")),
                 "letta": "\\Seen" in flags,
                 "anteprima": snippet,
@@ -214,11 +215,11 @@ class MailClient:
             typ, data = conn.uid("FETCH", str(uid), "(BODY.PEEK[])")
             raw = next((i[1] for i in data if isinstance(i, tuple)), None)
             if raw is None:
-                raise ValueError(f"Email UID {uid} non trovata")
+                raise ValueError(tr_sys("Email UID {uid} non trovata", uid=uid))
             msg = email.message_from_bytes(raw)
             body = extract_text(msg)
             if len(body) > MAX_BODY_CHARS:
-                body = body[:MAX_BODY_CHARS] + "\n[...testo troncato...]"
+                body = body[:MAX_BODY_CHARS] + "\n" + tr_sys("[...testo troncato...]")
             return {
                 "uid": uid,
                 "da": _dec(msg.get("From")),
@@ -257,7 +258,7 @@ class MailClient:
         msg["Date"] = email.utils.formatdate(localtime=True)
         sig = self.cfg.signature or ""
         sig_is_html = bool(HTML_TAG.search(sig))
-        header = f"Il {original.get('data','')}, {original.get('da','')} ha scritto:"
+        header = tr_sys("Il {date}, {sender} ha scritto:", date=original.get("data", ""), sender=original.get("da", ""))
         original_lines = (original.get("testo") or "").splitlines()[:40]
 
         text = body.rstrip()
@@ -289,7 +290,7 @@ class MailClient:
             folder = self._special_folders(conn)["drafts"]
             typ, _ = conn.append(self._q(folder), "\\Draft", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
             if typ != "OK":
-                raise RuntimeError("Salvataggio bozza fallito")
+                raise RuntimeError(tr_sys("Salvataggio bozza fallito"))
             return folder.strip('"')
         finally:
             conn.logout()

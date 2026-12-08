@@ -166,7 +166,7 @@ class MailDesk:
         if action == "send":
             note = "✅ " + tr_sys("inviata alle {time}", time=f"{self.hq.now():%H:%M}")
             await self.hq.log("mail", f"{tr_sys('Inviata a')} {d['to_addr']}: {msg['Subject']}", MAIL_AGENT_ID)
-            await self.hq.note(f"Il proprietario ha inviato la risposta a {d['to_addr']} (oggetto {msg['Subject']}).")
+            await self.hq.note(tr_sys("Il proprietario ha inviato la risposta a {to} (oggetto {subject}).", to=d['to_addr'], subject=msg['Subject']))
             await self._close(d, note, "sent")
         else:
             note = "💾 " + tr_sys("salvata nella cartella {folder}", folder=folder)
@@ -291,7 +291,7 @@ class MailDesk:
         await self.hq.log("mail", text, MAIL_AGENT_ID)
         if chat and self.team and self.team.enabled:
             await self.team.post(MAIL_AGENT_ID, text, chat, rows)
-        await self.hq.note("Jarvis Mail ha segnalato nuove email: " + text[:1200])
+        await self.hq.note(tr_sys("Jarvis Mail ha segnalato nuove email:") + " " + text[:1200])
 
     def request_for_button(self, uid: int, action: str) -> str:
         if action == "read":

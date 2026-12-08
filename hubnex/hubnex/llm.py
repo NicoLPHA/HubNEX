@@ -10,6 +10,8 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 
 import anthropic
 
+from hubnex.i18n import tr_sys
+
 log = logging.getLogger("hubnex.llm")
 
 # Server-side fallback: if a safety classifier declines, the API re-runs the request on a
@@ -54,7 +56,7 @@ async def complete(
     if on_usage:
         await on_usage(response.usage, model)
     if response.stop_reason == "refusal":
-        raise RuntimeError("richiesta rifiutata dal modello")
+        raise RuntimeError(tr_sys("richiesta rifiutata dal modello"))
     return text_of(response)
 
 class RunGate:
@@ -126,7 +128,7 @@ async def run_agent_loop(
     while True:
         turns += 1
         if turns > max_turns:
-            return LoopResult("Mi fermo: troppi passaggi per questo compito.", "max_turns", turns)
+            return LoopResult(tr_sys("Mi fermo: troppi passaggi per questo compito."), "max_turns", turns)
 
         await on_status("thinking", None)
         kwargs: dict[str, Any] = dict(
@@ -171,12 +173,12 @@ async def run_agent_loop(
         text = text_of(response)
 
         if response.stop_reason == "refusal":
-            return LoopResult(text or "Non posso aiutarti con questa richiesta.", "refusal", turns)
+            return LoopResult(text or tr_sys("Non posso aiutarti con questa richiesta."), "refusal", turns)
         if response.stop_reason == "pause_turn":
             # A server tool (web search) hit its iteration limit: re-send to let it continue.
             continue
         if response.stop_reason == "max_tokens":
-            return LoopResult((text + "\n\n[risposta troncata]").strip(), "max_tokens", turns)
+            return LoopResult((text + "\n\n" + tr_sys("[risposta troncata]")).strip(), "max_tokens", turns)
         if response.stop_reason != "tool_use":
             return LoopResult(text, response.stop_reason or "end_turn", turns)
 

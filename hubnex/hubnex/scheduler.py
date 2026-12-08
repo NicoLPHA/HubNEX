@@ -23,7 +23,7 @@ def parse_interval(value: str) -> int:
     """'30m' -> 1800, '6h' -> 21600, '1d' -> 86400, '45s' -> 45."""
     m = re.fullmatch(r"\s*(\d+)\s*([smhd])\s*", value)
     if not m:
-        raise ValueError(f"intervallo non valido: {value!r} (usa es. 30m, 6h, 1d)")
+        raise ValueError(tr_sys("intervallo non valido: {value} (usa es. 30m, 6h, 1d)", value=repr(value)))
     return int(m.group(1)) * {"s": 1, "m": 60, "h": 3600, "d": 86400}[m.group(2)]
 
 

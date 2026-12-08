@@ -473,7 +473,7 @@ class Alerts:
             if buttons:
                 data["actions"] = [{"action": f"HUBNEX_{tok}", "title": label} for label, tok in buttons]
             if f.urgent:
-                data.update({"ttl": 0, "priority": "high", "channel": "HubNEX urgente", "importance": "high",
+                data.update({"ttl": 0, "priority": "high", "channel": tr_sys("HubNEX urgente"), "importance": "high",
                              "push": {"interruption-level": "time-sensitive"}})
             for service in self._phone_services():
                 await self._safe(self.hq.ha.call_service("notify", service, {"title": f.title, "message": f.text, "data": data}))

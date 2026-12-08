@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from hubnex.i18n import lang
+
 KINDS = ["value", "ring", "toggle", "button", "slider", "chart", "bar", "band", "select", "state", "text", "camera", "media", "ask"]
 COLORS = ["", "warm", "cool", "green", "violet", "red"]
 OPS = ["<", ">", "=", "!="]
@@ -86,6 +88,12 @@ I valori di confronto sono quelli di Home Assistant: on, off, open, closed, play
 label vuota = il nome dell'entità. Il colore della card (color) si sceglie dal tema: stufa e calore warm,
 acqua e clima cool, energia green, musica violet, sicurezza red; "" se nessuno.
 Disponi i blocchi nell'ordine in cui si leggono, riempiendo le righe da 4 colonne senza buchi."""
+
+
+def language_hint() -> str:
+    """The texts the model writes on a card, in the viewer's language."""
+    name = {"nl": "olandese (Nederlands)", "en": "inglese (English)"}.get(lang())
+    return f" Scrivi il nome della card, le etichette e le domande in {name}." if name else ""
 
 
 def entity_lines(casa, area_id: str, limit: int = 220) -> list[str]:
