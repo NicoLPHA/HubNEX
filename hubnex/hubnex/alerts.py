@@ -42,6 +42,7 @@ SAFETY = {"moisture", "smoke", "gas", "carbon_monoxide", "safety"}
 RAIN = {"rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"}
 OFFLINE_DOMAINS = {"light", "switch", "climate", "lock", "cover", "binary_sensor", "sensor", "fan", "valve", "alarm_control_panel", "camera"}
 MAX_LISTED = 8
+WORK_RULES = {"mail", "meeting"}  # their phone notifications go to the work phones
 SPOKEN_MAX = 300  # characters: a warning read aloud stays short
 
 DEFAULTS: dict[str, Any] = {
@@ -574,14 +575,21 @@ class Alerts:
     def _tag(self, key: str) -> str:
         return "hubnex_" + re.sub(r"[^a-z0-9_]", "_", key.lower())
 
-    def _phone_services(self) -> list[str]:
+    def _phone_services(self, work: bool = False) -> list[str]:
         known = [p["service"] for p in self.phones]
+        wanted = self.hq.settings.work_phones
+        if work and wanted:
+            # Never the other phones instead: a wrong name must not send work mail around the house.
+            found = [p for p in wanted if p in known]
+            if not found:
+                log.warning("work_phones: none of %s is a known phone (%s)", wanted, known)
+            return found
         chosen = self.cfg["phones"]
         return known if chosen is None else [p for p in chosen if p in known]
 
-    async def push(self, title: str, text: str) -> None:
+    async def push(self, title: str, text: str, work: bool = False) -> None:
         """A plain notification on the chosen phones: how `notify` reaches an owner without Telegram."""
-        for service in self._phone_services():
+        for service in self._phone_services(work):
             await self._safe(self.hq.ha.call_service("notify", service, {"title": title, "message": text, "data": {"group": "hubnex"}}))
 
     def speakers(self) -> list[dict]:
@@ -649,7 +657,7 @@ class Alerts:
             if f.urgent:
                 data.update({"ttl": 0, "priority": "high", "channel": tr_sys("HubNEX urgente"), "importance": "high",
                              "push": {"interruption-level": "time-sensitive"}})
-            for service in self._phone_services():
+            for service in self._phone_services(f.rule in WORK_RULES):
                 await self._safe(self.hq.ha.call_service("notify", service, {"title": f.title, "message": f.text, "data": data}))
         if rule.get("telegram") and self.hq.team_enabled:
             if ep.telegram and not first:  # the old message loses its buttons, the new one has them
@@ -674,7 +682,7 @@ class Alerts:
             return
         await self.hq.log("ha", tr_sys("Risolto: {title}", title=f.title))
         if rule.get("app"):
-            for service in self._phone_services():
+            for service in self._phone_services(f.rule in WORK_RULES):
                 await self._safe(self.hq.ha.call_service("notify", service, {"message": "clear_notification", "data": {"tag": self._tag(f.tag or f.key)}}))
         if ep.telegram and self.hq.team_enabled:
             await self._safe(self.hq.team.set_buttons(None, *ep.telegram, None))

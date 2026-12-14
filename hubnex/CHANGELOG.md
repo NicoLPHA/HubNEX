@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.24.0
+- **Werkmeldingen apart:** met `work_phones` gaan meldingen over werk (werkagent, mail- en
+  afspraakherinneringen, taken die een agenda uit `work_calendars` noemen) alleen naar die
+  telefoons. Huismeldingen gaan zoals voorheen.
+
 ## 1.23.0
 - **Vergeten e-mails:** belangrijke e-mails zonder antwoord worden onthouden, met een herinnering op werkdagen.
 - **Nieuwe e-mail opstellen** en een **tweede mailbox** (`mail2_…`). Nieuwe tools: `mail_compose`,

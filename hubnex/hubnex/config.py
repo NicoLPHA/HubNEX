@@ -73,6 +73,8 @@ ADDON_OPTIONS = {
     "language": "HUBNEX_LANGUAGE",
     "ha_blocked_services": "HA_BLOCKED_SERVICES",
     "calendar_entities": "HUBNEX_CALENDARS",
+    "work_phones": "HUBNEX_WORK_PHONES",
+    "work_calendars": "HUBNEX_WORK_CALENDARS",
     "install_assist_integration": "HUBNEX_INSTALL_ASSIST",
     "non_admin_access": "HUBNEX_NON_ADMIN_ACCESS",
     "anthropic_credit_usd": "ANTHROPIC_CREDIT_USD",
@@ -145,6 +147,16 @@ PRIORITY = {"laag": "bassa", "gemiddeld": "media", "hoog": "alta", "bassa": "bas
 DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_MAIL_MODEL = "claude-haiku-5-5"
 DEFAULT_VOICE_MODEL = "claude-haiku-5-5"  # Assist: speed first
+
+
+def _phones(value: str | None) -> list[str]:
+    """"Nico", "mobile_app_nico" or "notify.mobile_app_nico", comma separated -> notify services."""
+    out = []
+    for item in (value or "").replace(";", ",").split(","):
+        name = item.strip().lower().removeprefix("notify.").replace(" ", "_").replace("-", "_")
+        if name:
+            out.append(name if name.startswith("mobile_app_") else f"mobile_app_{name}")
+    return out
 
 
 def _load_addon_options(options_file: str = "/data/options.json", config_dir: str = "/config") -> bool:
@@ -273,6 +285,8 @@ class Settings:
     ha_blocked_services: set[str] = field(default_factory=set)
     # Calendars the calendar_events tool may read (entity ids). Empty = every calendar of Home Assistant.
     calendar_entities: set[str] = field(default_factory=set)
+    work_phones: list[str] = field(default_factory=list)  # notify services for work; empty = like the rest
+    work_calendars: set[str] = field(default_factory=set)  # a task naming one of these is work
     telegram_token_jarvis: str = ""
     telegram_token_mail: str = ""
     telegram_chat_id: str = ""  # the team group (negative id)
@@ -353,6 +367,9 @@ class Settings:
             ha_url=(e("HA_URL") or "").rstrip("/"),
             ha_token=e("HA_TOKEN", ""),
             calendar_entities={x.strip() for x in (e("HUBNEX_CALENDARS") or "").replace(";", ",").split(",") if x.strip().startswith("calendar.")},
+            work_phones=_phones(e("HUBNEX_WORK_PHONES")),
+            work_calendars={x.strip() for x in (e("HUBNEX_WORK_CALENDARS") or "").replace(";", ",").split(",")
+                            if x.strip().startswith("calendar.")},
             ha_blocked_services={
                 x.strip()
                 for x in (

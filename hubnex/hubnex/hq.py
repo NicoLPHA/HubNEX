@@ -29,7 +29,7 @@ from hubnex.connectors import Connectors
 from hubnex.casa import Casa
 from hubnex.integrations.ha_ws import HAWatcher
 from hubnex.integrations.homeassistant import HomeAssistant
-from hubnex.context import CURRENT_CHAT, ORIGIN, VOICE
+from hubnex.context import CURRENT_CHAT, ORIGIN, VOICE, WORK
 from hubnex.llm import RunGate, run_agent_loop
 from hubnex.maildesk import MAIL_AGENT_ID, MailDesk
 from hubnex.pricing import call_cost
@@ -428,7 +428,18 @@ class HQ:
         if self.team_enabled:
             await self.team.post(agent_id, text, CURRENT_CHAT.get() or self.team.home_chat)
         else:
-            await self.alerts.push(self.org.boss_name, text)
+            work = WORK.get() or (agent_id is not None and self.is_work(agent_id))
+            await self.alerts.push(self.org.boss_name, text, work=work)
+
+    def is_work(self, agent_id: str, task: str = "") -> bool:
+        """About the job: the mail agent, an agent of the company "work", or a task that names
+        one of the work calendars."""
+        spec = self.org.agent(agent_id)
+        return (
+            agent_id == MAIL_AGENT_ID
+            or (spec is not None and spec.company == "work")
+            or any(c in task for c in self.settings.work_calendars)
+        )
 
     def _jarvis_channel(self, chat: int | None = None) -> str:
         chat = chat or (self.team.home_chat if self.team_enabled else None)
@@ -812,6 +823,7 @@ class HQ:
         if lock.locked():
             await self.set_status(agent_id, self.agents[agent_id].status, tr_sys("in coda: {task}", task=task[:80]))
         async with lock:
+            work_token = WORK.set(WORK.get() or self.is_work(agent_id, task))
             task_id = await self.store.task_start(agent_id, task, source)
             await self.set_status(agent_id, "thinking", None, task=task)
             await self.log("task", f"{self.agent_name(source)} → {spec.name}: {task}", agent_id)
@@ -841,6 +853,8 @@ class HQ:
                 await self.set_status(agent_id, "error", str(exc)[:200], task=None)
                 await self.log("error", f"{spec.name}: {exc}", agent_id)
                 return f"{tr_sys('Errore durante il lavoro di {name}', name=spec.name)}: {exc}"
+            finally:
+                WORK.reset(work_token)
             st = self.agents[agent_id]
             if history_channel:
                 await self.store.chat_add(history_channel, "assistant", result.text or "-")
@@ -857,6 +871,8 @@ class HQ:
         async def job():
             if source == "routine":
                 ORIGIN.set("routine")  # this task only: create_task copied the context
+            if self.is_work(agent_id, task):
+                WORK.set(True)  # also for the report below
             text = await self.run_agent(agent_id, task, source, attachments=attachments)
             if report:
                 await self.notify(f"✅ {tr_sys('Ho finito')}: {task[:80]}\n\n{text}", agent_id)

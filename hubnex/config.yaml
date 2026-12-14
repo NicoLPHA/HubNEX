@@ -1,5 +1,5 @@
 name: HubNEX
-version: "1.23.0"
+version: "1.24.0"
 slug: hubnex
 description: Het AI-hoofdkwartier voor thuis en werk - een team van Claude-agents, een 3D-dashboard in Home Assistant, Telegram, spraak en MCP-connectors.
 url: https://github.com/NicoLPHA/HubNEX
@@ -80,6 +80,8 @@ options:
   language: nl
   ha_blocked_services: lock.unlock,lock.open,alarm_control_panel.alarm_disarm
   calendar_entities: ""
+  work_phones: ""
+  work_calendars: ""
   install_assist_integration: true
   non_admin_access: huis
   chat_history_turns: 20
@@ -160,6 +162,8 @@ schema:
   language: list(nl|auto|en|it)
   ha_blocked_services: str?
   calendar_entities: str?
+  work_phones: str?
+  work_calendars: str?
   install_assist_integration: bool
   non_admin_access: list(huis|volledig)
   chat_history_turns: int(4,100)

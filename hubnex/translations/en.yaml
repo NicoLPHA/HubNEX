@@ -110,6 +110,12 @@ configuration:
   calendar_entities:
     name: Allowed calendars
     description: Comma separated entity ids (e.g. calendar.nico, calendar.family) the calendar_events tool may read. Empty = every Home Assistant calendar. The appointments are read by the agents you give the tool to and sent to the AI provider.
+  work_phones:
+    name: Work phones
+    description: Comma separated (e.g. mobile_app_nico). Work notifications (work agent, mail and meeting reminders, tasks naming a work calendar) go to these phones only. Empty = the same phones as the rest. Telegram is not affected.
+  work_calendars:
+    name: Work calendars
+    description: Comma separated entity ids (e.g. calendar.work). A task or routine naming one of them counts as work.
   install_assist_integration:
     name: Assist integration
     description: Install and update the integration that makes Jarvis an Assist conversation agent.

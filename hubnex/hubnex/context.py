@@ -14,3 +14,7 @@ ORIGIN: ContextVar[str] = ContextVar("origin", default="owner")
 # Whether the current conversation turn is spoken by Assist (voice): the built-in Home Assistant
 # tools then reach only what is exposed to Assist and refuse the voice deny-list.
 VOICE: ContextVar[bool] = ContextVar("voice", default=False)
+
+# The running work concerns the job (not the house): its phone notifications go to the work
+# phones only (add-on option `work_phones`).
+WORK: ContextVar[bool] = ContextVar("work", default=False)

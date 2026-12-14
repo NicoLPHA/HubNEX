@@ -120,6 +120,12 @@ configuration:
   calendar_entities:
     name: Agende consentite
     description: Entity id separati da virgola (es. calendar.nico, calendar.famiglia) che lo strumento calendar_events può leggere. Vuoto = tutte le agende di Home Assistant. Gli appuntamenti vengono letti dagli agenti a cui dai lo strumento e inviati al fornitore AI.
+  work_phones:
+    name: Telefoni di lavoro
+    description: Separati da virgole (es. mobile_app_nico). Le notifiche di lavoro (agente di lavoro, promemoria di email e riunioni, compiti che citano un calendario di lavoro) arrivano solo su questi telefoni. Vuoto = gli stessi telefoni del resto. Telegram non cambia.
+  work_calendars:
+    name: Calendari di lavoro
+    description: Entity id separati da virgole (es. calendar.lavoro). Un compito o una routine che ne cita uno conta come lavoro.
   install_assist_integration:
     name: Integrazione Assist
     description: Installa e aggiorna l'integrazione che rende Jarvis l'agente di conversazione di Assist (voce da app di HA e speaker).
