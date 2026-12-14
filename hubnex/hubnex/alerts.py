@@ -42,12 +42,17 @@ SAFETY = {"moisture", "smoke", "gas", "carbon_monoxide", "safety"}
 RAIN = {"rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"}
 OFFLINE_DOMAINS = {"light", "switch", "climate", "lock", "cover", "binary_sensor", "sensor", "fan", "valve", "alarm_control_panel", "camera"}
 MAX_LISTED = 8
-WORK_RULES = {"mail", "meeting"}  # their phone notifications go to the work phones
+# What goes to the work devices unless the owner picks devices for it: these rules, and the
+# agents' messages about work. "messages" are the agents' other messages.
+MESSAGES = ("messages", "work_messages")
+WORK_CATEGORIES = {"mail", "meeting", "work_messages"}
 SPOKEN_MAX = 300  # characters: a warning read aloud stays short
 
 DEFAULTS: dict[str, Any] = {
     "quiet": {"from": "", "to": ""},  # "" = no quiet hours
-    "phones": None,  # None = every phone with the Home Assistant app
+    "phones": None,  # the home devices; None = every phone with the Home Assistant app
+    "work": None,  # the work devices; None = not chosen here (the add-on option work_phones)
+    "to": {},  # category (a rule or MESSAGES) -> devices; absent = home or work devices
     # Spoken warnings on speakers: off until the owner switches it on and picks the speakers.
     # volume 0 = leave the speakers' volume as it is; tts "" = automatic (the add-on's voice option,
     # else a text-to-speech engine of Home Assistant).
@@ -82,6 +87,14 @@ def clean_config(raw: dict | None) -> dict:
     out["quiet"] = {k: q.get(k) if isinstance(q.get(k), str) and HHMM.match(q.get(k)) else "" for k in ("from", "to")}
     phones = raw.get("phones")
     out["phones"] = [p for p in phones if isinstance(p, str) and p.startswith("mobile_app_")] if isinstance(phones, list) else None
+    def devices(items: list) -> list[str]:
+        return [p for p in items if isinstance(p, str) and p.startswith("mobile_app_")]
+
+    work = raw.get("work")
+    out["work"] = devices(work) if isinstance(work, list) else None
+    to = raw.get("to") if isinstance(raw.get("to"), dict) else {}
+    out["to"] = {c: devices(v) for c, v in to.items()
+                 if (c in DEFAULTS["rules"] or c in MESSAGES) and isinstance(v, list)}
     out["exclude"] = sorted({e for e in raw.get("exclude") or [] if isinstance(e, str) and "." in e})
     for rule, base in DEFAULTS["rules"].items():
         got = (raw.get("rules") or {}).get(rule) or {}
@@ -575,21 +588,28 @@ class Alerts:
     def _tag(self, key: str) -> str:
         return "hubnex_" + re.sub(r"[^a-z0-9_]", "_", key.lower())
 
-    def _phone_services(self, work: bool = False) -> list[str]:
+    def _work_devices(self) -> list[str] | None:
+        """The devices marked as work; None when the owner never said which."""
+        chosen = self.cfg["work"]
+        if chosen is not None:
+            return chosen
+        return self.hq.settings.work_phones or None
+
+    def _phone_services(self, category: str = "messages") -> list[str]:
         known = [p["service"] for p in self.phones]
-        wanted = self.hq.settings.work_phones
-        if work and wanted:
+        chosen = self.cfg["to"].get(category)
+        if chosen is None and category in WORK_CATEGORIES:
+            chosen = self._work_devices()
             # Never the other phones instead: a wrong name must not send work mail around the house.
-            found = [p for p in wanted if p in known]
-            if not found:
-                log.warning("work_phones: none of %s is a known phone (%s)", wanted, known)
-            return found
-        chosen = self.cfg["phones"]
+            if chosen and not set(chosen) & set(known):
+                log.warning("work devices: none of %s is a known phone (%s)", chosen, known)
+        if chosen is None:
+            chosen = self.cfg["phones"]
         return known if chosen is None else [p for p in chosen if p in known]
 
     async def push(self, title: str, text: str, work: bool = False) -> None:
         """A plain notification on the chosen phones: how `notify` reaches an owner without Telegram."""
-        for service in self._phone_services(work):
+        for service in self._phone_services("work_messages" if work else "messages"):
             await self._safe(self.hq.ha.call_service("notify", service, {"title": title, "message": text, "data": {"group": "hubnex"}}))
 
     def speakers(self) -> list[dict]:
@@ -657,7 +677,7 @@ class Alerts:
             if f.urgent:
                 data.update({"ttl": 0, "priority": "high", "channel": tr_sys("HubNEX urgente"), "importance": "high",
                              "push": {"interruption-level": "time-sensitive"}})
-            for service in self._phone_services(f.rule in WORK_RULES):
+            for service in self._phone_services(f.rule):
                 await self._safe(self.hq.ha.call_service("notify", service, {"title": f.title, "message": f.text, "data": data}))
         if rule.get("telegram") and self.hq.team_enabled:
             if ep.telegram and not first:  # the old message loses its buttons, the new one has them
@@ -682,7 +702,7 @@ class Alerts:
             return
         await self.hq.log("ha", tr_sys("Risolto: {title}", title=f.title))
         if rule.get("app"):
-            for service in self._phone_services(f.rule in WORK_RULES):
+            for service in self._phone_services(f.rule):
                 await self._safe(self.hq.ha.call_service("notify", service, {"message": "clear_notification", "data": {"tag": self._tag(f.tag or f.key)}}))
         if ep.telegram and self.hq.team_enabled:
             await self._safe(self.hq.team.set_buttons(None, *ep.telegram, None))
@@ -719,7 +739,8 @@ class Alerts:
         rules = self.cfg["rules"].values()
         if any(r["on"] and r["app"] for r in rules):
             self.phones = await self.ha.phones() or self.phones
-            for service in self._phone_services():
+            every = self._phone_services() + self._phone_services("work_messages")
+            for service in dict.fromkeys(every):
                 if await self._safe(self.hq.ha.call_service("notify", service, {"title": title, "message": text, "data": {"tag": "hubnex_test"}})) is not None:
                     sent.append(next((p["name"] for p in self.phones if p["service"] == service), service))
         if any(r["on"] and r["telegram"] for r in rules) and self.hq.team_enabled:
@@ -740,6 +761,7 @@ class Alerts:
         return {
             "cfg": self.cfg,
             "phones": self.phones,
+            "work": self._work_devices(),
             "telegram": self.hq.team_enabled,
             "speaker": {"players": self.speakers(), "tts_choices": self.tts_engines(), "tts": self.tts_engine()},
             "watched": {r: [{"e": e, "n": self.name(e)} for e in self.candidates(r)] for r in RULES},

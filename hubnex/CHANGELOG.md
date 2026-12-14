@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.0
+- **Meldingen per apparaat:** in het meldingenscherm wijs je thuis- en werkapparaten aan en
+  kies je per categorie (en voor berichten van de agents) welke apparaten ze krijgen.
+
 ## 1.24.0
 - **Werkmeldingen apart:** met `work_phones` gaan meldingen over werk (werkagent, mail- en
   afspraakherinneringen, taken die een agenda uit `work_calendars` noemen) alleen naar die

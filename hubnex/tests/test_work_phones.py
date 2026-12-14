@@ -1,3 +1,4 @@
+from hubnex.alerts import clean_config
 from hubnex.config import _phones
 from tests.conftest import response, text_block, tool_block
 
@@ -12,12 +13,12 @@ async def test_work_goes_to_work_phones_only(make_hq):
     hq = make_hq([])
     hq.alerts.phones = [{"service": "mobile_app_nico"}, {"service": "mobile_app_other"}]
     hq.settings.work_phones = ["mobile_app_nico"]
-    assert hq.alerts._phone_services(work=True) == ["mobile_app_nico"]
+    assert hq.alerts._phone_services("mail") == ["mobile_app_nico"]
     assert hq.alerts._phone_services() == ["mobile_app_nico", "mobile_app_other"]
     hq.settings.work_phones = ["mobile_app_typo"]
-    assert hq.alerts._phone_services(work=True) == []
+    assert hq.alerts._phone_services("mail") == []
     hq.settings.work_phones = []
-    assert hq.alerts._phone_services(work=True) == ["mobile_app_nico", "mobile_app_other"]
+    assert hq.alerts._phone_services("work_messages") == ["mobile_app_nico", "mobile_app_other"]
 
 
 async def test_what_counts_as_work(make_hq):
@@ -50,3 +51,20 @@ async def test_notify_owner_in_a_work_run_reaches_work_phones_only(make_hq):
     sent.clear()
     await hq.run_agent(agent, "Controleer de lampen", "routine")
     assert sent == ["mobile_app_nico", "mobile_app_other"]
+
+
+async def test_devices_chosen_in_the_dashboard(make_hq):
+    hq = make_hq([])
+    a = hq.alerts
+    a.phones = [{"service": "mobile_app_a"}, {"service": "mobile_app_b"}, {"service": "mobile_app_c"}]
+    hq.settings.work_phones = ["mobile_app_c"]
+    a.cfg = clean_config({"phones": ["mobile_app_a"], "work": ["mobile_app_b"],
+                          "to": {"waste": ["mobile_app_c"], "mail": [], "nonsense": ["mobile_app_a"],
+                                 "panels": ["light.x"]}})
+    assert "nonsense" not in a.cfg["to"]
+    assert a._phone_services("safety") == ["mobile_app_a"]
+    assert a._phone_services("meeting") == ["mobile_app_b"]  # the dashboard wins over the add-on option
+    assert a._phone_services("waste") == ["mobile_app_c"]
+    assert a._phone_services("mail") == [] and a._phone_services("panels") == []
+    a.cfg = clean_config({"work": []})
+    assert a._phone_services("work_messages") == [] and len(a._phone_services("messages")) == 3

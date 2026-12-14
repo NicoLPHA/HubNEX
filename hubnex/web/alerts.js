@@ -21,6 +21,15 @@ const RULES = [
   ["mail", () => t("Email in attesa di risposta"), () => t("Nei giorni lavorativi, per le email importanti ancora senza risposta.")],
 ];
 
+// Categories that go to the work devices unless devices are picked for them.
+const WORK = new Set(["mail", "meeting", "work_messages"]);
+
+function devicesOf(d, cat) {
+  const all = d.phones.map((p) => p.service);
+  const own = d.cfg.to[cat] ?? (WORK.has(cat) ? d.work : null) ?? d.cfg.phones ?? all;
+  return all.filter((s) => own.includes(s));
+}
+
 export class AlertsView {
   constructor(api) {
     this.api = api;
@@ -78,6 +87,16 @@ export class AlertsView {
     if (ch) { const [rule, c] = ch.dataset.alCh.split(":"); cfg.rules[rule][c] = !cfg.rules[rule][c]; return this.save(); }
     const list = e.target.closest("[data-al-list]");
     if (list) { const r = list.dataset.alList; this.openList.has(r) ? this.openList.delete(r) : this.openList.add(r); return this.render(); }
+    const to = e.target.closest("[data-al-to]");
+    if (to) {
+      const [cat, service] = to.dataset.alTo.split(":");
+      const now = new Set(devicesOf(this.data, cat));
+      now.has(service) ? now.delete(service) : now.add(service);
+      cfg.to[cat] = [...now];
+      return this.save();
+    }
+    const auto = e.target.closest("[data-al-auto]");
+    if (auto) { delete cfg.to[auto.dataset.alAuto]; return this.save(); }
     if (e.target.closest("[data-al-test]")) {
       this.note = t("Invio…");
       this.render();
@@ -105,6 +124,10 @@ export class AlertsView {
       const now = new Set(cfg.phones ?? all);
       el.checked ? now.add(el.dataset.alPhone) : now.delete(el.dataset.alPhone);
       cfg.phones = all.every((s) => now.has(s)) ? null : [...now];
+    } else if (el.dataset.alWork) {
+      const now = new Set(this.data.work ?? []);
+      el.checked ? now.add(el.dataset.alWork) : now.delete(el.dataset.alWork);
+      cfg.work = [...now];
     } else if (el.dataset.alPlayer) {
       const now = new Set(cfg.speaker.players);
       el.checked ? now.add(el.dataset.alPlayer) : now.delete(el.dataset.alPlayer);
@@ -148,12 +171,32 @@ export class AlertsView {
       ? d.phones.map((p) => `<label class="al-check"><input type="checkbox" data-al-phone="${esc(p.service)}" ${cfg.phones === null || cfg.phones.includes(p.service) ? "checked" : ""}>${esc(p.name)}</label>`).join("")
       : `<span class="al-muted">${t("Nessun telefono con l'app di Home Assistant: installala e accedi, poi riapri questa finestra.")}</span>`;
     return `<div class="al-where">
-      <div class="al-row"><span>${t("Telefoni (app Home Assistant)")}</span><div class="al-phones">${phones}</div></div>
+      <div class="al-row"><span>${t("Apparecchi di casa")}<small>${t("Ricevono gli avvisi della casa")}</small></span><div class="al-phones">${phones}</div></div>
+      ${this.workHTML(d)}
       <div class="al-row"><span>${t("Telegram")}</span><span class="al-muted">${d.telegram ? t("Gruppo collegato") : t("Non configurato: le regole con Telegram usano solo gli altri canali")}</span></div>
       ${this.speakerHTML(d)}
       <div class="al-row"><span>${t("Ore di silenzio")}<small>${t("Tranne perdite, fumo e gas. Vuoto = sempre attive")}</small></span>
         <span class="al-times"><input type="time" data-al-quiet="from" value="${esc(cfg.quiet.from)}" aria-label="${t("Dalle")}"> – <input type="time" data-al-quiet="to" value="${esc(cfg.quiet.to)}" aria-label="${t("Alle")}"></span></div>
     </div>`;
+  }
+
+  workHTML(d) {
+    if (!d.phones.length) return "";
+    const boxes = d.phones.map((p) => `<label class="al-check"><input type="checkbox" data-al-work="${esc(p.service)}" ${d.work?.includes(p.service) ? "checked" : ""}>${esc(p.name)}</label>`).join("");
+    const hint = d.work === null ? t("Nessuno scelto: il lavoro va agli apparecchi di casa") : d.work.length ? "" : t("Nessuno scelto: le notifiche di lavoro non arrivano su nessun telefono");
+    const row = (cat, label) => `<div class="al-row"><span>${label}</span>${this.devicesHTML(d, cat)}</div>`;
+    return `<div class="al-row"><span>${t("Apparecchi di lavoro")}<small>${t("Ricevono email, appuntamenti e messaggi di lavoro")}</small></span><div class="al-phones">${boxes}${hint ? `<span class="al-muted">${hint}</span>` : ""}</div></div>
+      ${row("messages", t("Messaggi di Jarvis e degli agenti"))}
+      ${row("work_messages", t("Messaggi di lavoro"))}`;
+  }
+
+  devicesHTML(d, cat) {
+    const on = devicesOf(d, cat);
+    const chips = d.phones.map((p) => `<button type="button" class="al-chip ${on.includes(p.service) ? "on" : ""}" data-al-to="${cat}:${esc(p.service)}" aria-pressed="${on.includes(p.service)}">${esc(p.name)}</button>`).join("");
+    const auto = d.cfg.to[cat]
+      ? `<button type="button" class="hc-link" data-al-auto="${cat}">${t("Torna ad automatico")}</button>`
+      : `<span class="al-muted">${WORK.has(cat) && d.work !== null ? t("automatico: lavoro") : t("automatico: casa")}</span>`;
+    return `<div class="al-chips al-to">${chips}${auto}</div>`;
   }
 
   speakerHTML(d) {
@@ -203,6 +246,7 @@ export class AlertsView {
       </div>
       <div class="al-body">
         <div class="al-chips">${chip("app", t("App"))}${chip("telegram", "Telegram", !d.telegram)}${chip("ha", t("Home Assistant"))}${chip("speaker", t("Altoparlante"), !d.cfg.speaker.on)}</div>
+        ${r.app && d.phones.length ? `<div class="al-params"><span>${t("Invia a")}</span>${this.devicesHTML(d, id)}</div>` : ""}
         ${params.length ? `<div class="al-params">${params.map((x) => `<span>${x}</span>`).join("")}</div>` : ""}
         ${id === "mail" ? "" : `<button type="button" class="hc-link" data-al-list="${id}" aria-expanded="${this.openList.has(id)}">${id === "power" && !watched.length ? t("Nessun sensore di potenza: sceglilo in Energia → Configura") : t("Controlla {n} di {tot}", { n: on, tot: watched.length })}</button>`}
         ${list}

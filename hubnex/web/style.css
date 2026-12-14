@@ -1105,6 +1105,7 @@ body.casa-modal-open #chat, body.casa-modal-open #orb { display: none !important
 .al-body { display: flex; flex-direction: column; gap: 8px; padding-left: 58px; }
 .al-rule.off .al-body { opacity: 0.45; }
 .al-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.al-to { align-items: center; }
 .al-chip { min-height: 0; padding: 3px 10px; font-size: 12px; border-radius: 12px; background: none !important; border: 1px solid rgba(79, 209, 255, 0.2) !important; color: var(--muted) !important; letter-spacing: 0.04em; }
 .al-chip.on { border-color: var(--accent) !important; color: var(--text) !important; background: rgba(79, 209, 255, 0.12) !important; }
 .al-chip:disabled { opacity: 0.4; cursor: not-allowed; }
